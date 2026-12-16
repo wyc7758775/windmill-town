@@ -40,6 +40,9 @@ var locked := [false,false]
 var cloth := StandardMaterial3D.new()
 var tumble := -1.0
 
+func _enter_tree() -> void:
+	add_to_group("actor")
+
 func _joint(parent:Node3D,key:String,pos:Vector3) -> Node3D:
 	return Forms._joint(parent,pos,key)
 
@@ -83,8 +86,11 @@ func _ready():
 	for s:float in [-1.0,1.0]:
 		var e:=_joint(head,"Eye",Vector3(.116*s,-.062,.32))
 		e.rotation.y=.337*s
-		_oval(e,0x291920,Vector3.ZERO,Vector3(.034,.041,.011))
-		_oval(e,0xfff6dd,Vector3(-.009,.014,.01),Vector3(.008,.008,.004))
+		# 眼睛稍大一点，带一大一小两颗高光，看起来有神。
+		_oval(e,0x2a1a22,Vector3.ZERO,Vector3(.04,.05,.012))
+		_oval(e,0x5a3a3e,Vector3(0,-.016,.006),Vector3(.026,.022,.006))
+		_oval(e,0xfffaf0,Vector3(-.012,.018,.012),Vector3(.011,.011,.004))
+		_oval(e,0xfffaf0,Vector3(.011,-.012,.012),Vector3(.005,.005,.003))
 		eyes.append(e)
 		_oval(vest,0xbb6139,Vector3(s*.151,.245,0),Vector3(.103,.251,.179))
 		var a:=_joint(spine,"Shoulder",Vector3(.211*s,.405,0))
@@ -189,16 +195,29 @@ func pose(t:float,dt:float,speed:float,mode:String,kitty:Vector3,pet:float,work:
 	if not walking:
 		y={"boat":-.32,"ski":-.024,"board":.069,"skate":.034}.get(mode,0.)
 		sway=.068*sin(phase) if mode=="skate" else 0.
+	# 待机不再笔直站桩：重心在两脚间慢慢换边，偶尔歪头、四处看看，
+	# 站久了会把手背到身后。
+	var shift:=rest*sin(t*.55)
+	var behind:=rest*smoothstep(.25,.85,sin(idle*.16-1.2))*(1.-peek)
+	var look:=rest*(1.-behind*.5)*sin(t*.23+sin(t*.11)*1.7)
+	if walking: sway+=.026*shift
 	body.position=Vector3(sway,y,-.12 if rowing else 0.)
 	if rig:
 		body.position+=gait.get("hips",Vector3.ZERO)
 		body.quaternion=gait.get("rot",{}).get("Hips",Quaternion.IDENTITY)
+	else:
+		body.rotation=Vector3.ZERO
+	if walking: body.rotate_object_local(Vector3.FORWARD,.045*shift)
 	var bend:=.051*weight+.11*sprint+.176*peek+.097*carry+.062*start_lean
 	if not walking: bend=.106+.09*sin(phase) if rowing else .2
 	spine.position.y=.856+.006*breath+.018*stretch
 	spine.rotation=Vector3(bend,-.102*swing+.15*lean+peek*gaze*.22+(.65 if mode=="board" else 0.),-.037*balance-.068*lean-.031*rest*sin(t*1.12))
 	Rig.apply(spine,gait,"Spine")
 	neck.rotation=Vector3(.024*sin(2.*phase-.73)*weight-.54*bend+.31*peek+.016*breath+.041*sin(t*4.3)*float(talking),.074*sin(phase-.21)*weight+.72*gaze*peek+.17*lean+.068*sin(t*1.3)*rest-.51*float(mode=="board"),-.032*swing+.049*lean-.107*wave_value+.024*sin(t*1.5))
+	if walking:
+		neck.rotation.y+=.38*look*(1.-peek)
+		neck.rotation.z+=.1*rest*sin(t*.55+1.3)
+		neck.rotation.x+=.05*behind
 	Rig.apply(neck,gait,"Neck")
 	cap.rotation.x=-.082+.014*wr*sin(2.*phase-.86)
 	skirt.rotation=Vector3(-.85 if rowing else -.127*wr-.073*sr,.087*sin(phase-.42)*wr,.026*cos(phase-.19)*wr)
@@ -215,6 +234,13 @@ func pose(t:float,dt:float,speed:float,mode:String,kitty:Vector3,pet:float,work:
 			upper=-.81 if rowing else -.44+.46*s*sin(phase)
 			fold=-.7 if rowing or mode=="ski" else -.31
 			spread=.26 if rowing or mode=="ski" else 1.04
+		if walking:
+			# 待机：手臂微屈不再贴死在身侧；背手时上臂后摆、前臂折到身后。
+			upper=lerpf(upper,upper-.06,rest)
+			fold=lerpf(fold,fold-.22,rest)
+			upper=lerpf(upper,.46,behind)
+			fold=lerpf(fold,-1.35,behind)
+			spread=lerpf(spread,.1,behind)
 		upper=lerpf(upper,-.76,carry)
 		fold=lerpf(fold,-1.01,carry)
 		spread=lerpf(spread,0.,carry)

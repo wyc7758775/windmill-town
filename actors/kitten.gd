@@ -33,6 +33,9 @@ var _groom := 0.0
 var _watch := 0.0
 var _look := 0.0
 
+func _enter_tree() -> void:
+	add_to_group("actor")
+
 func _color(c:int) -> Color:
 	return Color.hex((c << 8) | 255)
 

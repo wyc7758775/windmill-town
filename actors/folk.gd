@@ -81,6 +81,9 @@ const OWNER_HAIR := [0xa48b78,0x834b32,0x9d9696,0xdfd3b4,0x2d2328,0x483333]
 const GUEST_HAIR := [0xbd6433,0xe6c694,0x35425c,0xa65236,0xd99d5e,0x322f58]
 const HAIR := [0x5a312a,0x4b2f2c,0x9f462c,0x292333,0x314365,0x7e3d23,0xebe8de,0xbcc4c5,0x281833]
 
+func _enter_tree() -> void:
+	add_to_group("actor")
+
 func build_shop(index:int,customer:bool) -> void:
 	_shop = clampi(index,0,5)
 	_customer = customer
