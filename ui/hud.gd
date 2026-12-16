@@ -181,11 +181,11 @@ func _touch_controls() -> void:
 	_knob.add_theme_stylebox_override("panel",_skin(Color("fff1daba"),Color("926741a2"),36,2,4))
 	_place(_stick_bg,_ui,50,-208,154,154,0,1)
 	_place(_knob,_stick_bg,45,45,64,64)
-	_sprint=_button("加速",false,true)
+	_sprint=_button("跑步",false,true)
 	_sprint.toggle_mode=true
 	_sprint.toggled.connect(func(on:bool):
 		fast=on
-		_sprint.text="慢行" if on else "加速")
+		_sprint.text="慢行" if on else "跑步")
 	_place(_sprint,_ui,-178,-147,115,73,1,1)
 	_stick_bg.visible=_mobile
 	_sprint.visible=_mobile

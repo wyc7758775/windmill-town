@@ -6,8 +6,11 @@ const APRON := 0x24243B
 const WHITE := 0xFFF9EE
 var _wheel := Node3D.new()
 var _staff: Array[Node3D] = []
-var _arms: Array[Node3D] = []
-var _feet: Array[Node3D] = []
+const Folk = preload("../actors/folk.gd")
+var _crew: Array = []
+var _crew_id: Array = []
+var _season := "spring"
+var _night := false
 var _takeaway := Node3D.new()
 var _lamps: Array[OmniLight3D] = []
 var _return_time := 0.0
@@ -71,6 +74,11 @@ func build(town:Dictionary) -> Dictionary:
 
 func change(night:bool,season:String) -> void:
 	super.change(night,season)
+	_season = season
+	_night = night
+	for folk in _crew:
+		if folk:
+			folk.dress(season,"off",night)
 	for lamp in _lamps:
 		lamp.visible=night
 	_leaves.albedo_color=Color({"winter":"e1f0fb","autumn":"edab29","summer":"92b93f"}.get(season,"afd755"))
@@ -424,47 +432,39 @@ func _terrace(p:Node3D) -> void:
 	_box(APRON,3.629,0.949,4.86,0.284,0.091,0.172)
 	_box(APRON,4.19,1.124,4.86,0.086,0.082,0.368)
 
-func _worker(p:Node3D,s:float) -> void:
+func _worker(p:Node3D,_s:float) -> void:
+	# 咖啡屋柜台里只放一个空锚点，由当班居民的真实模型站进来工作。
 	var worker := Node3D.new()
 	p.add_child(worker)
 	_staff.append(worker)
-	_round(WHITE,0,1.096,0,0.271,0.449)
-	_round(APRON,0,0.819,0,0.289,0.389)
-	_box(APRON,0,1.101,0.189,0.367,0.375,0.179)
-	_box(NAVY,0,1.104,0.296,0.148,0.102,0.024)
-	_oval(0xffc7a0,0,1.591,0.056,0.316,0.331,0.307)
-	_oval(DARK,0,1.684,-0.023,0.335,0.334,0.316)
-	_oval(APRON,0,1.826,0.027,0.362,0.246,0.36)
-	_oval(APRON,0,1.819,0.321,0.362,0.044,0.286)
-	_oval(WHITE,0,1.911,0.364,0.052,0.054,0.016)
-	if s>0:
-		_oval(DARK,0,1.581,-0.298,0.126,0.283,0.132)
-	for j in SIDES:
-		_oval(APRON,j*0.122,1.552,0.338,0.031,0.041,0.021)
-		_oval(ROSE,j*0.193,1.483,0.282,0.042,0.023,0.019)
-		_box(APRON,j*0.139,1.249,0.171,0.051,0.271,0.079,0,0.71)
-	_finish(worker)
-	for j in SIDES:
-		var arm := Node3D.new()
-		worker.add_child(arm)
-		_arms.append(arm)
-		arm.position=Vector3(0.263*j,1.248,0)
-		_oval(WHITE,0,-0.14,0,0.105,0.221,0.101)
-		_oval(0xffc7a0,0,-0.373,0.067,0.075,0.172,0.081)
-		_oval(BLUE,0,-0.494,0.109,0.089,0.107,0.091)
-		_finish(arm)
-		var foot := Node3D.new()
-		worker.add_child(foot)
-		_feet.append(foot)
-		foot.position=Vector3(j*0.119,0.693,0)
-		_round(APRON,0,-0.309,0,0.11,0.611)
-		_oval(APRON,0,-0.591,0.057,0.112,0.102,0.178)
-		_finish(foot)
+	_crew.append(null)
+	_crew_id.append(-1)
 
-## 在岗店员人数：0 全部离岗（打烊/吃饭），1 只留制作的那位，2 两人都在
-func set_staff(count:int) -> void:
+## 当班的咖啡师（居民序号）：第一位负责制作，第二位在点单台；没人当班就空着。
+func set_staff(ids:Array,residents:Array=[]) -> void:
 	for j in _staff.size():
-		_staff[j].visible = count>=2 or (count==1 and j==1)
+		var want:int = -1
+		var k := 0 if j==1 else 1
+		if k < ids.size():
+			want = int(ids[k])
+		if want != _crew_id[j]:
+			if _crew[j]:
+				_crew[j].queue_free()
+				_crew[j] = null
+			_crew_id[j] = want
+			if want >= 0 and want < residents.size():
+				var folk = Folk.new()
+				folk.name = str(residents[want].name)
+				_staff[j].add_child(folk)
+				var look:Dictionary = residents[want].get("look",{})
+				if look.has("shop"):
+					folk.build_shop(int(look.shop),bool(look.get("guest",false)))
+				else:
+					folk.build(want)
+				folk.dress(_season,"off",_night)
+				Matte.apply(folk)
+				_crew[j] = folk
+		_staff[j].visible = _crew[j] != null
 
 func advance(t:float,dt:float,order:float) -> void:
 	_wheel.rotation.z=t*0.317
@@ -494,15 +494,11 @@ func advance(t:float,dt:float,order:float) -> void:
 			at=worker.position.lerp(at,follow)
 			target_turn=lerp_angle(worker.rotation.y,target_turn,follow)
 		var movement := clampf(Vector2(at.x-worker.position.x,at.z-worker.position.z).length()/maxf(dt,0.001),0,1)
-		at.y=0.15+0.033*movement*absf(sin(t*9))
+		at.y=0.15
 		worker.position=at
 		worker.rotation.y=target_turn
-		for i in 2:
-			var swing := movement*sin(t*9)*(1 if i else -1)
-			var work := (1-movement)*(0.912+0.153*sin(t*6+i*3))
-			_arms[2*j+i].rotation.x=lerpf(-0.279-work+0.405*swing,-1.461,carry*j)
-			_arms[2*j+i].rotation.z=0.177*(1 if i==0 else -1)*carry*j
-			_feet[2*j+i].rotation.x=-0.411*swing
+		if _crew[j]:
+			_crew[j].pose(t,dt,movement*1.6,"冲煮" if movement < .3 else "",false)
 	_takeaway.visible=order>0
 	if order>0:
 		var maker := _staff[1]

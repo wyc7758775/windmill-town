@@ -40,6 +40,7 @@ var voice=LocalVoice.new()
 var health:=100.
 var tumble:=0.
 var glide:=0.
+var equip:=""
 var timeline:=Timeline.new()
 var economy:=Economy.new()
 var fairground:=Fair.new()
@@ -813,7 +814,7 @@ func _switch(i:int):
 	_save()
 
 func _help():
-	hud.panel("小镇指南","WASD / 方向键移动，Shift 加速。拖动环视，滚轮缩放，V 切换俯视，R 回正。\n\n点地面或房子自动步行。E 互动，点糖豆摸头，点小橘挥手。Esc 退出面板、取消路线或出门。\n\nC 日历，M 地图，N 居民，J 委托，B 背包，T 天气，L 往返湖边。船上按 E 抛竿，鱼漂下沉时再按 E。",[["去散步",hud.close]])
+	hud.panel("小镇指南","WASD / 方向键移动，Shift 跑步，G 穿上或收起滑板（冬天是滑雪板，冰面上溜冰）。拖动环视，滚轮缩放，V 切换俯视，R 回正。\n\n点地面或房子自动步行。E 互动，点糖豆摸头，点小橘挥手。Esc 退出面板、取消路线或出门。\n\nC 日历，M 地图，N 居民，J 委托，B 背包，T 天气，L 往返湖边。船上按 E 抛竿，鱼漂下沉时再按 E。",[["去散步",hud.close]])
 
 func command(key:String):
 	if work>0 or brew>0:return
@@ -826,6 +827,7 @@ func command(key:String):
 		"help":_help()
 		"clock","settings":_settings()
 		"camera":cam.toggle()
+		"equip":_toggle_equip()
 		"exit":_leave()
 		"action":_interact()
 		"lake":_travel(28 if p.y < -23. and not room else 27)
@@ -835,7 +837,7 @@ const GATES = [0,1,2,3,4,5,25,50,51,60,61,62,63,64,65,66]
 const MACHINE = Vector2(.72,-2.47)
 const TOP = Vector2(3.86,-3.36)
 const BOTTOM = Vector2(3.86,2.64)
-const KEYS = {KEY_C:"calendar",KEY_M:"map",KEY_N:"roster",KEY_J:"jobs",KEY_B:"bag",KEY_V:"camera",KEY_R:"reset",KEY_L:"lake",KEY_T:"settings",KEY_H:"help",KEY_E:"action",KEY_SPACE:"action"}
+const KEYS = {KEY_C:"calendar",KEY_M:"map",KEY_N:"roster",KEY_J:"jobs",KEY_B:"bag",KEY_G:"equip",KEY_V:"camera",KEY_R:"reset",KEY_L:"lake",KEY_T:"settings",KEY_H:"help",KEY_E:"action",KEY_SPACE:"action"}
 
 func _height(q:Vector2)->float:
 	if place in [25,26] and q.x>2.82:
@@ -846,14 +848,28 @@ func _height(q:Vector2)->float:
 func _pier(q:Vector2)->bool:
 	return absf(q.x-town.bridgeX)<2.4 and q.y> -32.98 and q.y< -23.
 
-func _mode(fast:bool)->String:
+func _mode(_fast:bool)->String:
+	# Shift 只是跑步。滑板、滑雪、溜冰都要玩家主动装备（G 键或背包里使用）；
+	# 只有水面划船是自动的。
 	if room:return "walk"
-	if nav.lake(p) and not _pier(p):return "skate" if season=="winter" else "boat"
-	if nav.river(p) and season=="winter":return "skate"
-	if fast:return "ski" if season=="winter" else "board"
-	# 松开加速键后仍靠惯性滑行，速度降下来才换回走路
-	if season=="winter" and ride=="ski" and glide>1.3:return "ski"
-	return "walk"
+	var ice:=season=="winter" and (nav.lake(p) or nav.river(p)) and not _pier(p)
+	if nav.lake(p) and not _pier(p) and season!="winter":return "boat"
+	if equip=="":return "walk"
+	if ice:return "skate"
+	if season=="winter":return "ski"
+	return "board"
+
+func _toggle_equip():
+	if room:
+		hud.toast("在室内不能用滑行装备")
+		return
+	if equip!="":
+		equip=""
+		hud.toast("收起了"+("滑雪板" if season=="winter" else "滑板")+"，Shift 跑步")
+	else:
+		equip="glide"
+		hud.toast(("穿上滑雪板（冰面上就是溜冰）" if season=="winter" else "踩上滑板")+"，Shift 加速，再按 G 收起")
+	ride=_mode(false)
 
 const SKI_MAX := 8.2
 const SKI_PUSH := 1.7
@@ -887,7 +903,8 @@ func _move(dt:float):
 	var fast:bool=manual and (Input.is_key_pressed(KEY_SHIFT) or hud.fast)
 	ride=_mode(fast)
 	var speed:=1.78
-	if fast:speed=3.7 if room else 6.4
+	if ride=="board":speed=6.4 if fast else 4.4
+	elif fast:speed=3.4 if room else 4.2
 	elif auto:speed=2.65 if room else 4.6
 	elif ride=="boat":speed=3.45
 	elif ride=="skate":speed=4.08
@@ -915,7 +932,7 @@ func _move(dt:float):
 			carve=heading.angle_to(want)
 			var rate:=lerpf(3.4,1.0,clampf(s/SKI_MAX,0.,1.))
 			heading=heading.rotated(clampf(carve,-rate*dt,rate*dt))
-			if fast:s=move_toward(s,SKI_MAX,SKI_PUSH*(1.-.6*s/SKI_MAX)*dt)
+			s=move_toward(s,SKI_MAX,SKI_PUSH*(1. if fast else .55)*(1.-.6*s/SKI_MAX)*dt)
 			s-=absf(carve)*1.4*dt
 		s=move_toward(maxf(s,0.),0.,(0.45 if fast else 1.5)*dt)
 		velocity=heading*s
@@ -981,7 +998,7 @@ func _tick(dt:float):
 	life.heavy_snow=snow=="heavy"
 	society.refresh_duty()
 	var kiosk=society.workplace(Society.KIOSK)
-	street.set_staff(kiosk.on_duty.size() if kiosk.in_hours(int(minute)) else 0)
+	street.set_staff(kiosk.on_duty.keys() if kiosk.in_hours(int(minute)) else [],residents)
 	if place>=0 and place<6 and work<=0. and not society.is_open(place,int(minute)):
 		hud.toast(society.status(place,int(minute),residents))
 		_leave()
