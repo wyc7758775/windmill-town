@@ -4,6 +4,7 @@ extends SceneTree
 # 只给节点 id 时，只导入这些节点及其子树（世界坐标保持不变）。
 # 区域模式：第三个参数写 box:x0,y0,z0,x1,y1,z1[,ox,oy,oz]，只保留该世界范围内可见的物体/实例，
 # 大网格（地形）按三角形裁切；结果平铺为世界坐标并整体减去 (ox,oy,oz)。
+# 区域模式可再跟第四个参数 skip:id,id…，排除这些节点的整棵子树（例如狐狸单独做伙伴）。
 var dir:String
 var meta:Dictionary
 var nodes:Array
@@ -20,6 +21,8 @@ func _initialize():
 	var region := ""
 	if args.size() > 2 and args[2].begins_with("box:"):
 		region = args[2].substr(4)
+		if args.size() > 3 and args[3].begins_with("skip:"):
+			for x in args[3].substr(5).split(","): _skip[int(x)] = true
 	elif args.size() > 2 and not args[2].is_empty():
 		for s in args[2].split(","): only.append(int(s))
 	meta = JSON.parse_string(FileAccess.get_file_as_string(dir+"/meta.json"))
@@ -48,13 +51,14 @@ func _initialize():
 	print("XMAS_IMPORT nodes=%d meshes=%d mats=%d -> %s err=%d" % [built.size(),meshes.size(),materials.size(),out,err])
 	quit()
 
+var _skip := {}
 var _box := AABB()
 var _shift := Vector3.ZERO
 
 func _visible_chain(n:Dictionary) -> bool:
 	var p := n
 	while true:
-		if not p.visible: return false
+		if not p.visible or _skip.has(int(p.id)): return false
 		if int(p.parent) < 0: return true
 		p = nodes[int(p.parent)]
 	return true

@@ -17,8 +17,13 @@ func _initialize():
 	root.add_child(town)
 	for k in 20:await process_frame
 	town.minute=480.
+	# WT_SHOT=street 只拍一个机位；WT_SNOW 覆盖雪况（默认 light）
+	var only := OS.get_environment("WT_SHOT")
+	var snow := OS.get_environment("WT_SNOW")
+	if snow.is_empty(): snow = "light"
 	for s in SHOTS:
-		town.season=s[3];town.phase=2;town.light="day";town.snow="light"
+		if not only.is_empty() and s[0] != only: continue
+		town.season=s[3];town.phase=2;town.light="day";town.snow=snow
 		town._change(false)
 		town.p=s[1]
 		town.cam.yaw=s[2]
@@ -35,6 +40,7 @@ func _initialize():
 				total+=1
 				if minf(c.r,minf(c.g,c.b))>.93:white+=1
 		print("CAPTURE ",s[0]," white=%.4f"%(float(white)/total))
+	if not only.is_empty(): quit(); return
 	# 背包界面
 	for n in ["栗子面包","栗子面包","果蔬篮","生椰拿铁","邮戳明信片","月翼胸针","花种","花种","小齿轮","第一杯咖啡的香气，留给路过的小橘。"]:
 		town.bag.add(n)

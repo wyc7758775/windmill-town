@@ -19,6 +19,7 @@ uniform float mist = 1.;
 uniform float strength = 1.;
 // 低洼雾带强度：原版开场在山谷里取 1；小镇是平地，雾带会铺满全镇，调低
 uniform float bank = 1.;
+uniform float near_blur = 1.;
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy * 2., 1., 1.);
@@ -49,7 +50,8 @@ void fragment() {
 
 	// 景深：对焦距离外按距离虚化（远山因此不再像照片一样锐利）
 	vec3 c = texture(screen_tex, uv).rgb;
-	float r = min(.018, aperture * abs(1. - focus / z));
+	// near_blur=1 时焦点前方也虚化（原版第一人称）；跟随视角只虚化焦点后方
+	float r = min(.018, aperture * max(1. - focus / z, near_blur * (focus / z - 1.)));
 	if (r > .00042) {
 		float total = 1.;
 		vec2 arm = vec2(cos(6.28 * noise), sin(6.28 * noise));

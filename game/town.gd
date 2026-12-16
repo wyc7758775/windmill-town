@@ -117,6 +117,7 @@ func _ready():
 	# 暮雪星愿的全屏后期（景深、高度雾、调色、暗角）
 	land.grade=Grade.post(cam,land.METRES_PER_UNIT)
 	land.grade.material_override.set_shader_parameter("bank",.45)
+	land.grade.material_override.set_shader_parameter("near_blur",0.)
 	$Outdoors.add_child(fairground)
 	buildings=street.build(town)
 	var villages:Array=houses.build(homes)

@@ -56,6 +56,7 @@ var _surface := ShaderMaterial.new()
 var _flakes := ShaderMaterial.new()
 var _snowfall := MultiMeshInstance3D.new()
 var _lamps: Array[Vector3] = []
+var _lamps_on := false
 var _lights: Array[OmniLight3D] = []
 var _fish: Array[MultiMesh] = []
 var _mask: Image
@@ -103,7 +104,9 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	_last_light_check = Vector3.INF
 	_snow.visible = frost
 	_flowers.visible = not frost
-	_halos.visible = night
+	# 冬天的小镇一直是暮色：路灯常亮（原版开场的灯笼和灯串就是夕照下亮着的）
+	_lamps_on = night or frost
+	_halos.visible = _lamps_on
 	_snowfall.visible = snowing
 	_snowfall.multimesh.visible_instance_count = 5900 if heavy else 1340
 	_flakes.set_shader_parameter("wind",.84 if heavy else .31)
@@ -126,10 +129,10 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	_sky_life.visible = false  # 云已在全景贴图里
 	_petals.visible = season in ["spring","autumn"] and not snowing
 	_drift.set_shader_parameter("tint",Color("ffc1d0" if season == "spring" else "f29a3e"))
-	_colors[LAMP].albedo_color = Color("fff7c3" if night else "ffeac0")
-	_colors[LAMP].emission_energy_multiplier = 1.32 if night else .07
+	_colors[LAMP].albedo_color = Color("fff7c3" if _lamps_on else "ffeac0")
+	_colors[LAMP].emission_energy_multiplier = (1.32 if night else 2.4) if _lamps_on else .07
 	for lamp in _lights:
-		lamp.visible = night
+		lamp.visible = _lamps_on
 		lamp.light_energy = 0.
 	var angle:float = PHASES[clampi(phase,0,6)]
 	var flux := .5+.5*cos(angle)
@@ -147,14 +150,15 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 		_env.ambient_light_color = Color("718fcb")
 		_env.ambient_light_energy = .2+.12*flux
 		_env.fog_light_color = Color("14213c")
-	elif snowing:
-		_sun.light_energy *= .66
-		_env.fog_depth_begin = (6. if heavy else 14.)/METRES_PER_UNIT*.625
-		_env.fog_depth_end = (48. if heavy else 70.)/METRES_PER_UNIT*.625
+	elif heavy:
+		# 原版开场也在下小雪，夕阳照样满强度；只有大雪才压暗、拉近雾
+		_sun.light_energy *= .72
+		_env.fog_depth_begin = 10./METRES_PER_UNIT
+		_env.fog_depth_end = 80./METRES_PER_UNIT
 	_cloud.set_shader_parameter("dim",.86 if snowing else 1.)
 	if grade:
-		grade.material_override.set_shader_parameter("dusk",.8 if night else (.35 if snowing else 0.))
-		grade.material_override.set_shader_parameter("mist",1.6 if snowing else 1.)
+		grade.material_override.set_shader_parameter("dusk",.8 if night else (.35 if heavy else 0.))
+		grade.material_override.set_shader_parameter("mist",1.5 if heavy else 1.)
 
 func advance(t:float,dt:float,hero:Vector3,camera:Camera3D) -> void:
 	if not visible:
@@ -163,7 +167,7 @@ func advance(t:float,dt:float,hero:Vector3,camera:Camera3D) -> void:
 		_flakes.set_shader_parameter("focus",hero.lerp(camera.position,.28) if camera != null else hero)
 	if _petals.visible:
 		_drift.set_shader_parameter("focus",hero.lerp(camera.position,.28) if camera != null else hero)
-	if _night:
+	if _lamps_on:
 		# Fade out departing lamps before reusing the light for a new one.
 		if _last_light_check.distance_squared_to(hero) > 1.:
 			_last_light_check = hero
@@ -172,7 +176,7 @@ func advance(t:float,dt:float,hero:Vector3,camera:Camera3D) -> void:
 			var lamp := _lights[i]
 			var target := _lamps[i]
 			lamp.position = target
-			var power := 4.2*(1.-smoothstep(10.,17.,hero.distance_to(target)))
+			var power := (4.2 if _night else 2.6)*(1.-smoothstep(10.,17.,hero.distance_to(target)))
 			lamp.light_energy = lerpf(lamp.light_energy,power,1.-exp(-dt*7.5))
 	if hero.z < 7.:
 		_swim(t,hero)
@@ -317,7 +321,7 @@ func _weather() -> void:
 	_world.environment = _env
 	add_child(_world)
 	_sun.shadow_enabled = true
-	_sun.directional_shadow_max_distance = 54.
+	_sun.directional_shadow_max_distance = 40.
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.shadow_bias = .055
 	_sun.shadow_normal_bias = 1.35
@@ -598,9 +602,21 @@ func _plant_firs() -> void:
 			var node := MultiMeshInstance3D.new()
 			node.multimesh = mm
 			node.material_override = Fir.material() if part == 0 else Fir.bark()
-			if key%4 != 0:
-				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# 影子用简化版云杉代投（形状看不出差别，阴影通道省掉大量插片）
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(node)
+			if key%4 == 0:
+				var proxy := MultiMeshInstance3D.new()
+				var pm := MultiMesh.new()
+				pm.transform_format = MultiMesh.TRANSFORM_3D
+				pm.mesh = Fir.mesh(Fir.SEEDS[key/4],1) if part == 0 else Fir.trunk()
+				pm.instance_count = list.size()
+				for i in list.size():
+					pm.set_instance_transform(i,list[i])
+				proxy.multimesh = pm
+				proxy.material_override = node.material_override
+				proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				add_child(proxy)
 	Fir.material().set_shader_parameter("sun_dir",SUN)
 	_firs.clear()
 

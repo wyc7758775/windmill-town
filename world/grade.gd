@@ -50,9 +50,9 @@ static func environment(env:Environment, metres_per_unit:float) -> void:
 	env.glow_bloom = .0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	# 半球光：天顶 #adcdf4、地面 #eec5ac 的平均，强度 0.9/π，再加 0.38 的环境反射
-	env.ambient_light_color = Color("cdc8d0")
-	env.ambient_light_energy = .9/PI+.12
+	# 半球光以天顶冷蓝为主：背光面偏冷、受光面被夕阳染暖，冷暖分开才有层次
+	env.ambient_light_color = Color("9fb4dc")
+	env.ambient_light_energy = .36
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color("d9aeb1")
@@ -63,7 +63,21 @@ static func environment(env:Environment, metres_per_unit:float) -> void:
 	env.fog_density = 1.
 	env.fog_sun_scatter = 0.
 	env.fog_aerial_perspective = 0.
-	env.volumetric_fog_enabled = false
+	# 体积雾只做很薄的一层，用来让夕阳穿过树林时有光柱
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = .004
+	env.volumetric_fog_albedo = Color("ffe2c6")
+	env.volumetric_fog_anisotropy = .82
+	env.volumetric_fog_length = 48./metres_per_unit
+	env.volumetric_fog_sky_affect = 0.
+	env.volumetric_fog_ambient_inject = .0
+	# 全局光照：雪地把暖光反射到墙面和树下，屋檐下、树根处自然变暗
+	env.sdfgi_enabled = true
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_bounce_feedback = .6
+	env.sdfgi_energy = .9
+	env.sdfgi_min_cell_size = .2/metres_per_unit
+	env.ssil_enabled = true
 	env.ssao_enabled = true
 	env.ssao_radius = .5/metres_per_unit
 	env.ssao_intensity = 1.4
@@ -75,3 +89,5 @@ static func sun(light:DirectionalLight3D) -> void:
 	light.light_energy = 3.5/PI
 	light.shadow_enabled = true
 	light.light_specular = .5
+	light.shadow_opacity = 1.
+	light.shadow_blur = 1.4
