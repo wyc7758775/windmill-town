@@ -6,6 +6,9 @@ const LOW := .137
 const HIGH := .935
 const DEFAULT_RANGE := 9.1
 var yaw:float = 0.
+const ROOM_YAW := 1.05
+var _room_yaw := 0.
+var _room_pitch := .74
 var _angle := LOW
 var _range := DEFAULT_RANGE
 var _inside := false
@@ -39,6 +42,9 @@ func _ready() -> void:
 
 func orbit(delta:Vector2) -> void:
 	if _inside:
+		# 室内可以转动视角，但只在敞开的一侧（+Z）扇形范围内，避免穿墙。
+		_room_yaw = clampf(_room_yaw-.005*delta.x,-ROOM_YAW,ROOM_YAW)
+		_room_pitch = clampf(_room_pitch+.004*delta.y,.32,1.12)
 		return
 	yaw = wrapf(yaw-.006*delta.x,-PI,PI)
 	_angle = clampf(_angle+.0045*delta.y,.056,1.24)
@@ -49,7 +55,13 @@ func zoom_by(delta:float) -> void:
 func toggle() -> void:
 	_angle = LOW if _angle>.56 else HIGH
 
+## 当前操作方向：室内用室内视角的朝向，室外用玩家设定的朝向。
+func view_yaw() -> float:
+	return _room_yaw if _inside else yaw
+
 func reset_view() -> void:
+	_room_yaw = 0.
+	_room_pitch = .74
 	yaw = 0.
 	_range = DEFAULT_RANGE
 	_angle = LOW
@@ -140,6 +152,9 @@ func advance(dt:float,hero:Node3D,partner:Node3D,inside:bool,buildings:Dictionar
 	var foot := hero.global_position
 	var a := foot+Vector3.UP*1.16
 	var snap := not _ready_shot or inside!=_inside or foot.distance_squared_to(_last)>49.
+	if inside and not _inside:
+		_room_yaw = 0.
+		_room_pitch = .74
 	_last = foot
 	_ready_shot = true
 	_inside = inside
@@ -158,8 +173,8 @@ func advance(dt:float,hero:Node3D,partner:Node3D,inside:bool,buildings:Dictionar
 	var lens := 39.+maxf(0.,1.-aspect)*12.
 	if inside:
 		target = Vector3(foot.x*.29,.97+foot.y*.8,foot.z*.29)
-		bearing = 0.
-		pitch = .74
+		bearing = _room_yaw
+		pitch = _room_pitch
 		lens = 54.
 		distance = clampf(11.1+(_range-DEFAULT_RANGE)*.46,9.5,15.)
 		distance *= maxf(1.,1.03/aspect)

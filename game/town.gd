@@ -945,7 +945,7 @@ func _move(dt:float):
 	var stick:Vector2=hud.stick
 	stick.x+=int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
 	stick.y+=int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
-	stick=stick.limit_length().rotated(0. if room else -cam.yaw)
+	stick=stick.limit_length().rotated(-cam.view_yaw())
 	var manual:=stick.length_squared()>.001
 	if manual:
 		if not route.is_empty():_cancel()
