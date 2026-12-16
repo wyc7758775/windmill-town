@@ -2,14 +2,14 @@ extends CanvasLayer
 
 signal command(key:String)
 
-const INK := Color("523925")
-const MUTED := Color("7a6045")
-const PAPER := Color("fff9e9")
-const EDGE := Color("b38657")
-const LEAF := Color("31775a")
-const DEEP := Color("255740")
-const LIGHT := Color("fff2d4")
-const RIM := Color("ead2a1")
+const INK := Color("493b32")
+const MUTED := Color("796b5f")
+const PAPER := Color("fcf8efef")
+const EDGE := Color("b99a70b8")
+const LEAF := Color("4a806c")
+const DEEP := Color("315c50")
+const LIGHT := Color("f7efdfef")
+const RIM := Color("dfc9a5")
 const Timeline = preload("res://game/timeline.gd")
 var stick := Vector2.ZERO
 var fast := false
@@ -36,6 +36,7 @@ var _knob := Panel.new()
 var _sprint:Button
 var _finger := -1
 var _last:Array = []
+var _nav_back := Panel.new()
 
 func _skin(fill:Color,rim:Color,radius:int,edge:=1,drop:=0,pad:=0) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
@@ -49,8 +50,8 @@ func _skin(fill:Color,rim:Color,radius:int,edge:=1,drop:=0,pad:=0) -> StyleBoxFl
 	box.content_margin_bottom=pad*0.42
 	if drop>0:
 		box.shadow_size=drop
-		box.shadow_color=Color(0.15,0.075,0.03,0.23)
-		box.shadow_offset=Vector2(0,drop*0.55)
+		box.shadow_color=Color(0.12,0.09,0.07,0.14)
+		box.shadow_offset=Vector2(0,drop*0.42)
 	return box
 
 func _place(widget:Control,p:Control,x:float,y:float,w:float,h:float,ax:=0.0,ay:=0.0) -> void:
@@ -70,6 +71,11 @@ func _type(widget:Control,points:int,tint:Color) -> void:
 	widget.add_theme_font_override("font",_font if _font else ThemeDB.fallback_font)
 	widget.add_theme_font_size_override("font_size",points)
 	widget.add_theme_color_override("font_color",tint)
+	widget.add_theme_color_override("font_outline_color",Color(0.20,0.14,0.09,0.08))
+	widget.add_theme_constant_override("outline_size",1)
+	widget.add_theme_color_override("font_shadow_color",Color(0.12,0.09,0.06,0.12))
+	widget.add_theme_constant_override("shadow_offset_x",0)
+	widget.add_theme_constant_override("shadow_offset_y",1)
 	widget.mouse_filter=Control.MOUSE_FILTER_IGNORE
 
 func _button(words:String,main:=false,compact:=false) -> Button:
@@ -80,12 +86,12 @@ func _button(words:String,main:=false,compact:=false) -> Button:
 	b.mouse_filter=Control.MOUSE_FILTER_STOP
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	b.focus_mode=Control.FOCUS_NONE
-	b.custom_minimum_size=Vector2(0,40 if compact else 46)
+	b.custom_minimum_size=Vector2(0,38 if compact else 44)
 	for k in ["font_hover_color","font_pressed_color","font_focus_color","font_hover_pressed_color"]:
 		b.add_theme_color_override(k,text_color)
-	b.add_theme_stylebox_override("normal",_skin(LEAF if main else PAPER,DEEP if main else EDGE,19 if compact else 15,2,3,12))
-	b.add_theme_stylebox_override("hover",_skin(Color("458568") if main else LIGHT,DEEP if main else EDGE,18,2,4,12))
-	b.add_theme_stylebox_override("pressed",_skin(DEEP if main else RIM,DEEP if main else EDGE,18,2,0,12))
+	b.add_theme_stylebox_override("normal",_skin(LEAF if main else PAPER,DEEP if main else EDGE,12 if compact else 13,1,2,12))
+	b.add_theme_stylebox_override("hover",_skin(Color("5d927c") if main else LIGHT,DEEP if main else EDGE,12 if compact else 13,1,3,12))
+	b.add_theme_stylebox_override("pressed",_skin(DEEP if main else RIM,DEEP if main else EDGE,12 if compact else 13,1,1,12))
 	return b
 
 func _shortcut(key:String,words:String,tip:String,main:=false) -> Button:
@@ -129,14 +135,16 @@ func _ready() -> void:
 	_score.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	_score.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	_place(_score,_ui,222,21,112,42)
-	_place(_shortcut("calendar","日历","查看生日和小镇节日"),_ui,343,21,78,42)
 
+	_nav_back.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_nav_back.add_theme_stylebox_override("panel",_skin(Color("fff9eee0"),Color("d6b98b66"),17,1,2,8))
+	_place(_nav_back,_ui,-158,13,135,64,1)
 	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation",8)
+	bar.add_theme_constant_override("separation",7)
 	bar.alignment=BoxContainer.ALIGNMENT_END
 	bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	_place(bar,_ui,-486,21,463,46,1)
-	for row in [["map","地图","小镇地图   M"],["jobs","委托","今日委托   J"],["bag","背包","打开背包   B"],["camera","视角","切换视角   V"],["settings","设置","游戏设置"],["help","？","操作说明   H"]]:
+	_place(bar,_ui,-150,20,117,48,1)
+	for row in [["menu","菜单","打开小镇菜单"]]:
 		bar.add_child(_shortcut(row[0],row[1],row[2]))
 
 	_type(_location,17,PAPER)
@@ -300,7 +308,7 @@ func settings(title:String,summary:String,sections:Array,footer:Array) -> void:
 	shade.color=Color("271b1566")
 	shade.mouse_filter=Control.MOUSE_FILTER_STOP
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel",_skin(PAPER,EDGE,26,2,14,24))
+	frame.add_theme_stylebox_override("panel",_skin(PAPER,EDGE,18,1,8,24))
 	var w := 820
 	var h := 640
 	_place(frame,shade,-w*0.5,-h*0.5,w,h,0.5,0.5)
@@ -342,7 +350,7 @@ func settings(title:String,summary:String,sections:Array,footer:Array) -> void:
 	scroll.add_child(cards)
 	for section in sections:
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel",_skin(Color("fbefd6"),RIM,18,1,3,18))
+		card.add_theme_stylebox_override("panel",_skin(Color("f8f1e5d9"),RIM,12,1,2,18))
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		cards.add_child(card)
 		var inner := VBoxContainer.new()
@@ -432,7 +440,7 @@ func _present(title:String,body:String,buttons:Array,columns:int,talking:bool,gu
 	shade.color=Color(0,0,0,0) if talking else Color("271b1559")
 	shade.mouse_filter=Control.MOUSE_FILTER_STOP
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel",_skin(PAPER,EDGE,24,2,10,22))
+	frame.add_theme_stylebox_override("panel",_skin(PAPER,EDGE,18,1,8,22))
 	var w := 744 if talking else clampi(380+columns*147,558,940)
 	var h := 212 if talking else 585
 	if guide:

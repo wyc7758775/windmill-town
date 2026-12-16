@@ -836,9 +836,23 @@ func _switch(i:int):
 func _help():
 	hud.panel("小镇指南","WASD / 方向键移动，Shift 跑步，G 穿上或收起滑板（冬天是滑雪板，冰面上溜冰）。拖动环视，滚轮缩放，V 切换俯视，R 回正。\n\n点地面或房子自动步行。E 互动，点糖豆摸头，点小橘挥手。Esc 退出面板、取消路线或出门。\n\nC 日历，M 地图，N 居民，J 委托，B 背包，T 天气，L 往返湖边。船上按 E 抛竿，鱼漂下沉时再按 E。",[["去散步",hud.close]])
 
+func _menu():
+	var opts:Array=[
+		["地图",_map],
+		["小镇日历",_calendar],
+		["今日委托",_journal],
+		["背包",_open_bag],
+		["居民手册",_roster],
+		["视角",cam.toggle],
+		["设置",_settings],
+		["操作说明",_help],
+	]
+	hud.panel("小镇菜单","选择一个入口继续。键盘快捷键仍然有效。",opts,2)
+
 func command(key:String):
 	if work>0 or brew>0:return
 	match key:
+		"menu":_menu()
 		"map":_map()
 		"calendar":_calendar()
 		"bag":_open_bag()
