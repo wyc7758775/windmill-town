@@ -7,6 +7,8 @@ uniform sampler2D branches : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 sun_dir = vec3(-.39, .18, -1.);
 uniform float bounce = .287;
 uniform bool frost = true;
+// 直接导入的暮雪星愿网格沿用 Three.js 的 UV（v 轴朝上），需要翻转
+uniform bool flip_v = false;
 uniform float tint_mix = 0.;
 uniform vec3 tint : source_color = vec3(1.);
 
@@ -27,6 +29,7 @@ void vertex() {
 
 void fragment() {
 	vec2 uv = UV;
+	if (flip_v) uv.y = 1. - uv.y;
 	// 非冬季不用带雪的那排图块
 	if (!frost && uv.y >= .5) uv.y -= .5;
 	vec4 tex = texture(branches, uv);
