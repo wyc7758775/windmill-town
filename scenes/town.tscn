@@ -1,0 +1,44 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://game/town.gd" id="1"]
+[ext_resource type="Script" path="res://world/landscape.gd" id="2"]
+[ext_resource type="Script" path="res://world/shops.gd" id="3"]
+[ext_resource type="Script" path="res://world/dwellings.gd" id="4"]
+[ext_resource type="Script" path="res://actors/orange.gd" id="5"]
+[ext_resource type="Script" path="res://actors/kitten.gd" id="6"]
+[ext_resource type="Script" path="res://game/camera.gd" id="7"]
+[ext_resource type="Script" path="res://ui/hud.gd" id="8"]
+
+[node name="WindmillTown" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Outdoors" type="Node3D" parent="."]
+
+[node name="Landscape" type="Node3D" parent="Outdoors"]
+script = ExtResource("2")
+
+[node name="HighStreet" type="Node3D" parent="Outdoors"]
+script = ExtResource("3")
+
+[node name="Homes" type="Node3D" parent="Outdoors"]
+script = ExtResource("4")
+
+[node name="Residents" type="Node3D" parent="."]
+
+[node name="Orange" type="Node3D" parent="."]
+script = ExtResource("5")
+
+[node name="Tangdou" type="Node3D" parent="."]
+script = ExtResource("6")
+
+[node name="FollowCamera" type="Camera3D" parent="."]
+script = ExtResource("7")
+
+[node name="Interface" type="CanvasLayer" parent="."]
+script = ExtResource("8")
+
+[node name="Music" type="AudioStreamPlayer" parent="."]
+volume_db = -17.0
+
+[node name="Effects" type="AudioStreamPlayer" parent="."]
+volume_db = -8.0
