@@ -2,14 +2,22 @@ extends Node3D
 
 # Group equal shapes and finishes into a single draw. The same geometry
 # survives weather transitions, including the riverbed and the three islands.
-enum {BOX, BALL, POLE, PEAK, STONE, LEAF}
-enum {SOLID, BUDS, CROWN, FIR, LAMP, SNOW, BLOOM, GRASS, RIDGE, HIGH, ICING}
-const PALETTES := { # field, road, flowering trees, shade trees, pine, grass, foothills, highlands, peaks
-	"spring":["a9d665","efd097","ffb1cc","7cbe53","3c8e67","639f3e","53a474","93af91","e1f0ed"],
-	"summer":["89cd5b","eec88e","a4cd50","5cb24b","267e5c","449449","399166","68a380","94bbb0"],
-	"autumn":["dfb65e","f8d192","e86a33","f7ad40","618a58","bd8037","a36543","b1815f","d1b8a3"],
-	"winter":["e7f2f7","c5d9e5","f7faff","dbeef6","55878d","a4c6d1","598197","91afc4","fafbff"]
+enum {BOX, BALL, POLE, PEAK, STONE, LEAF, FACET, TRUNK}
+enum {SOLID, BUDS, CROWN, FIR, LAMP, SNOW, BLOOM, GRASS, RIDGE, HIGH, ICING, BUDS2, CROWN2}
+# field, road, flowering trees, shade trees, pine, grass, foothills, highlands, peaks,
+# deep field, deep shade trees, pale flowering trees（取自旧版 Three.js 的季节色）
+const PALETTES := {
+	"spring":["b2d959","f5d293","ff9aa7","9dcf41","2f7d5b","5fa43a","4f9f6c","8fae8c","e1f0ed","65ac3a","4c9437","ffced8"],
+	"summer":["97d85b","f0cd8c","70b943","88cb38","236f50","449449","3a9166","68a380","94bbb0","499f45","34894a","bbdd54"],
+	"autumn":["e6b458","f8d192","ff8434","e9a436","4f7a4c","bd8037","a36543","b1815f","d1b8a3","c98535","c7541b","ffce4d"],
+	"winter":["e7f2f7","c5d9e5","d5ecff","dfebed","4f7f86","a4c6d1","598197","91afc4","fafbff","bbd9e4","749da6","fffafa"]
 }
+const GRASS_TINT := {"spring":Color(1,1,1),"summer":Color(.86,1.,.8),"autumn":Color(1.28,.9,.5),"winter":Color(1,1,1)}
+const WHEAT_TINT := {"spring":Color(.62,1.05,.42),"summer":Color(.95,1.,.62),"autumn":Color(1,1,1),"winter":Color(1,1,1)}
+const BLADES := [0xbcd93e,0x84ba32,0x98d13c,0xc6d847,0x6eac34]
+const HEADS := [0xffc32e,0xffb520,0xffe263,0xffd54e,0xffba24]
+const DAISIES := [0xfff9e2,0xfffdf1,0xffd137,0xff7659,0xf7a3ce,0xffbd22]
+const FIELD := Rect2(10.21,13.2,15.58,13.6)
 const SIDES := [-1.,1.]
 const PHASES := [0.,-.91,PI/2,-PI/2,2.24,-2.24,.91]
 const LAKE := Vector2(10.7,-54)
@@ -44,10 +52,17 @@ var _fish: Array[MultiMesh] = []
 var _mask: Image
 var _night := false
 var _last_light_check := Vector3.INF
+var _clear := Callable()
+var _blades := ShaderMaterial.new()
+var _wheat := ShaderMaterial.new()
+var _sky_life := Node3D.new()
+var _petals := MultiMeshInstance3D.new()
+var _drift := ShaderMaterial.new()
 var _grain := ImageTexture.create_from_image(preload("res://assets/grain.res"))
 
-func build(town:Dictionary, homes:Array) -> void:
+func build(town:Dictionary, homes:Array, clear:=Callable()) -> void:
 	_rng.seed = 82459
+	_clear = clear
 	_shapes_and_colors()
 	_weather()
 	_ground_cover(town.paths,homes)
@@ -86,6 +101,16 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	_surface.set_shader_parameter("night",night)
 	for i in 7:
 		_colors[[BUDS,CROWN,FIR,GRASS,RIDGE,HIGH,ICING][i]].albedo_color = Color(p[i+2])
+	_ground.set_shader_parameter("lush",Color(p[9]))
+	_colors[CROWN2].albedo_color = Color(p[10])
+	_colors[BUDS2].albedo_color = Color(p[11])
+	_blades.set_shader_parameter("tint",GRASS_TINT.get(season,Color.WHITE))
+	_wheat.set_shader_parameter("tint",WHEAT_TINT.get(season,Color.WHITE))
+	_blades.set_shader_parameter("breeze",.34 if heavy else .18)
+	_wheat.set_shader_parameter("breeze",.34 if heavy else .18)
+	_sky_life.visible = not night and not heavy
+	_petals.visible = season in ["spring","autumn"] and not snowing
+	_drift.set_shader_parameter("tint",Color("ffc1d0" if season == "spring" else "f29a3e"))
 	_colors[LAMP].albedo_color = Color("fff7c3" if night else "ffeac0")
 	_colors[LAMP].emission_energy_multiplier = 1.32 if night else .07
 	for lamp in _lights:
@@ -97,19 +122,25 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	_screen.set_shader_parameter("phase",angle)
 	_screen.set_shader_parameter("haze",.95 if heavy else (.41 if snowing else 0.))
 	_sun.basis = Basis.looking_at(-(MOON if night else SUN).normalized(),Vector3.UP)
-	_sun.light_color = Color("9cbbf3" if night else ("fffbf4" if frost else "fff2d9"))
-	# 保留真实方向光和阴影，压低白天总曝光，避免天空和地面一起发白。
-	_sun.light_energy = (.21+.21*flux) if night else (.76 if snowing else .88)
-	_env.ambient_light_color = Color("718fcb" if night else "daedff")
-	_env.ambient_light_energy = (.20+.12*flux) if night else .42
-	_env.fog_light_color = Color("14213c" if night else ("cadde6" if frost else "ece4c8"))
-	_env.fog_density = .015 if heavy else (.008 if snowing else .0048)
+	_sun.light_color = Color("9cbbf3" if night else ("fffbf4" if frost else "ffefc9"))
+	# 旧版是“暖阳 + 天空半球光”，阳光负责立体和阴影，环境光只托底；
+	# 环境光太强会把颜色冲成一片奶白。
+	# 能量预算：阳光 + 环境光 ≤ 1，正对太阳的面也只亮到材质本色。
+	_sun.light_energy = (.21+.21*flux) if night else (.6 if snowing else .72)
+	_env.ambient_light_color = Color("718fcb" if night else ("e4ecf4" if frost else "e8efff"))
+	_env.ambient_light_energy = (.20+.12*flux) if night else (.36 if frost else .3)
+	_env.fog_light_color = Color("14213c" if night else ("cadde6" if frost else "fff3df"))
+	_env.fog_density = 1. if heavy else (.9 if snowing else (.82 if night else .74))
+	_env.fog_depth_begin = 6. if heavy else (14. if snowing else 23.)
+	_env.fog_depth_end = 48. if heavy else (70. if snowing else 92.)
 
 func advance(t:float,dt:float,hero:Vector3,camera:Camera3D) -> void:
 	if not visible:
 		return
 	if _snowfall.visible:
 		_flakes.set_shader_parameter("focus",hero.lerp(camera.position,.28) if camera != null else hero)
+	if _petals.visible:
+		_drift.set_shader_parameter("focus",hero.lerp(camera.position,.28) if camera != null else hero)
 	if _night:
 		# Fade out departing lamps before reusing the light for a new one.
 		if _last_light_check.distance_squared_to(hero) > 1.:
@@ -138,24 +169,74 @@ func _shapes_and_colors() -> void:
 	var cone := CylinderMesh.new()
 	cone.height = 1
 	cone.top_radius = .015
-	cone.radial_segments = 9
-	var rock := SphereMesh.new()
-	rock.radial_segments = 7
-	rock.rings = 3
+	cone.radial_segments = 7
+	cone.rings = 1
 	var blade := PrismMesh.new()
 	blade.size = Vector3.ONE
-	_shapes.assign([cube,ball,post,cone,rock,blade])
-	for i in ICING+1:
+	var trunk := CylinderMesh.new()
+	trunk.height = 1
+	trunk.bottom_radius = .5
+	trunk.top_radius = .26
+	trunk.radial_segments = 8
+	trunk.rings = 1
+	# 树冠、花头和石块用平面着色的二十面体：低多边形的块面在阳光下有明暗，
+	# 这是旧版画面最有味道的地方。
+	_shapes.assign([cube,ball,post,_flat(cone),_facet(0,.5),blade,_facet(1,1.),trunk])
+	for i in CROWN2+1:
 		var mat := StandardMaterial3D.new()
 		mat.vertex_color_use_as_albedo = true
 		mat.vertex_color_is_srgb = true
 		mat.roughness = .91
+		mat.metallic_specular = 0.
+		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_colors.append(mat)
 	_colors[LAMP].emission_enabled = true
 	_colors[LAMP].emission = Color("ffc467")
-	for n in [_snow,_flowers,_halos]:
+	for n in [_snow,_flowers,_halos,_sky_life]:
 		add_child(n)
+
+static func _flat(source:Mesh) -> Mesh:
+	var st := SurfaceTool.new()
+	st.create_from(source,0)
+	st.deindex()
+	st.generate_normals()
+	return st.commit()
+
+static func _facet(detail:int,radius:float) -> Mesh:
+	var t := (1.+sqrt(5.))*.5
+	var v := [Vector3(-1,t,0),Vector3(1,t,0),Vector3(-1,-t,0),Vector3(1,-t,0),Vector3(0,-1,t),Vector3(0,1,t),
+		Vector3(0,-1,-t),Vector3(0,1,-t),Vector3(t,0,-1),Vector3(t,0,1),Vector3(-t,0,-1),Vector3(-t,0,1)]
+	var faces := [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+		[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]]
+	var tris := []
+	for f:Array in faces:
+		tris.append([v[f[0]].normalized(),v[f[1]].normalized(),v[f[2]].normalized()])
+	for d in detail:
+		var next := []
+		for tri:Array in tris:
+			var ab:Vector3 = (tri[0]+tri[1]).normalized()
+			var bc:Vector3 = (tri[1]+tri[2]).normalized()
+			var ca:Vector3 = (tri[2]+tri[0]).normalized()
+			next.append_array([[tri[0],ab,ca],[ab,tri[1],bc],[ca,bc,tri[2]],[ab,bc,ca]])
+		tris = next
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for tri:Array in tris:
+		var a:Vector3 = tri[0]
+		var b:Vector3 = tri[1]
+		var c:Vector3 = tri[2]
+		var n := (b-a).cross(c-a)
+		if n.dot(a+b+c) > 0.:
+			# Godot 以顺时针为正面，外侧必须是正面，否则双面材质会把法线翻向内侧。
+			var swap := b
+			b = c
+			c = swap
+		n = -(b-a).cross(c-a).normalized()
+		for q:Vector3 in [a,b,c]:
+			st.set_normal(n)
+			st.add_vertex(q*radius)
+	return st.commit()
 
 func _add(shape:int,finish:int,rgb:int,pos:Vector3,size:Vector3,angles:=Vector3.ZERO) -> void:
 	var key := finish*10+shape
@@ -210,6 +291,16 @@ func _weather() -> void:
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.fog_enabled = true
 	_env.fog_sky_affect = 0.
+	# 旧版的线性雾：23 米内通透，往外逐渐融进暖色天光，远山才有空气透视。
+	_env.fog_mode = Environment.FOG_MODE_DEPTH
+	_env.fog_depth_begin = 23.
+	_env.fog_depth_end = 92.
+	_env.fog_depth_curve = 1.
+	_env.fog_aerial_perspective = .35
+	# 轻微提饱和与对比，抵消 Godot 线性输出的灰感。
+	_env.adjustment_enabled = true
+	_env.adjustment_saturation = 1.04
+	_env.adjustment_contrast = 1.05
 	_world.environment = _env
 	add_child(_world)
 	_sun.shadow_enabled = true
@@ -233,6 +324,51 @@ func _weather() -> void:
 	_snowfall.custom_aabb = AABB(Vector3(-72,-1,-101),Vector3(144,17,158))
 	_snowfall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_snowfall)
+	# 春秋飘落的花瓣/落叶：复用雪花的漂移着色器，数量少、颜色随季节。
+	_drift.shader = _flakes.shader
+	_drift.set_shader_parameter("wind",.42)
+	var drift := MultiMesh.new()
+	drift.transform_format = MultiMesh.TRANSFORM_3D
+	drift.use_custom_data = true
+	drift.mesh = QuadMesh.new()
+	drift.instance_count = 150
+	for i in drift.instance_count:
+		drift.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(_rand(-17,17),_rand(0,14),_rand(-17,17))))
+		drift.set_instance_custom_data(i,Color(_rng.randf(),_rng.randf(),_rng.randf(),.55+.45*_rng.randf()))
+	_petals.multimesh = drift
+	_petals.material_override = _drift
+	_petals.custom_aabb = _snowfall.custom_aabb
+	_petals.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_petals)
+	# 远处的棉花云：一圈 22 朵，不受雾和光照影响。
+	var puff := SphereMesh.new()
+	puff.radius = 1.
+	puff.height = 2.
+	puff.radial_segments = 14
+	puff.rings = 7
+	var cloud_mat := StandardMaterial3D.new()
+	cloud_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cloud_mat.albedo_color = Color("fffef6")
+	cloud_mat.disable_fog = true
+	var clouds := MultiMesh.new()
+	clouds.transform_format = MultiMesh.TRANSFORM_3D
+	clouds.mesh = puff
+	clouds.instance_count = 22*10
+	for i in 22:
+		var a := i*2.39996
+		var r := _rand(95.,118.)
+		var center := Vector3(sin(a)*r,_rand(14.,34.),cos(a)*r-21.)
+		var frame := Basis(Vector3.UP,a)*Basis.from_scale(Vector3.ONE*_rand(.7,1.7))
+		for j in 9:
+			var x := _rand(-9,9)
+			var h := _rand(1.38,4.3)*(1.-.052*absf(x))
+			clouds.set_instance_transform(i*10+j,Transform3D(frame*Basis.from_scale(Vector3(h*1.6,h,h)),center+frame*Vector3(x,h*.79,_rand(-1,1))))
+		clouds.set_instance_transform(i*10+9,Transform3D(frame*Basis.from_scale(Vector3(12,.76,2)),center+frame*Vector3(0,.32,0)))
+	var sky_node := MultiMeshInstance3D.new()
+	sky_node.multimesh = clouds
+	sky_node.material_override = cloud_mat
+	sky_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky_life.add_child(sky_node)
 
 func _path(a:Vector2,b:Vector2,w:float,v:float) -> void:
 	# Paint the connected road network only once. One continuous surface keeps
@@ -321,47 +457,73 @@ func _hills() -> void:
 		add_child(ridge)
 
 func _fir(base:Vector3,s:float,distant:=false) -> void:
-	_add(POLE,SOLID,WOOD,base+Vector3.UP*.84*s,Vector3(.41,2.1,.41)*s)
-	var count := 2 if distant else 3
+	# 层层错开的低多边形云杉：每层略微旋转、倾斜，颜色由深到浅，顶上压一层雪。
+	_add(TRUNK,SOLID,0x6f4330,base+Vector3.UP*.7*s,Vector3(.42,1.4,.42)*s)
+	var tiers := 3 if distant else 4
+	var turn := _rand(0,TAU)
+	for j in tiers:
+		var f := float(j)/tiers
+		var r := (2.15-1.45*f)*_rand(.92,1.06)
+		var h := 1.55-.25*f
+		var center := base+Vector3.UP*(1.55+j*.92)*s
+		var tilt := Vector3(_rand(-.06,.06),turn+j*.7,_rand(-.06,.06))
+		_add(PEAK,FIR,[0xd2e6dc,0xe4f1ea,0xf3faf6,WHITE][j],center,Vector3(r,h,r)*s,tilt)
+		_add(PEAK,SNOW,0xecf7ff,center+Vector3.UP*.2*s,Vector3(r*.9,h*.8,r*.9)*s,tilt)
+
+func _limb(a:Vector3,b:Vector3,r:float,rgb:int) -> void:
+	# 锥形枝干：底端粗、末端细，从 a 指向 b。
+	var dir := b-a
+	var frame := Basis(Quaternion(Vector3.UP,dir.normalized()))*Basis.from_scale(Vector3(r*2,dir.length(),r*2))
+	if not _groups.has(SOLID*10+TRUNK):
+		_groups[SOLID*10+TRUNK] = []
+	_groups[SOLID*10+TRUNK].append([Transform3D(frame,(a+b)*.5),Color.hex((rgb<<8)|255)])
+
+func _tree(origin:Vector3,s:float,pink:bool,simple:=false) -> void:
+	# 旧版的树：粗短树干分出五根枝，枝头按黄金角盘出一簇块面叶团，
+	# 每团再挂几颗小叶块和果子；两种叶色随季节换。
+	var bark:int = [0x88512f,0x814834,0x8a4c2c][_rng.randi_range(0,2)]
+	var up := Vector3.UP
+	_add(TRUNK,SOLID,bark,origin+up*1.5*s,Vector3(.664,3.36,.664)*s)
+	for j in 5:
+		var a := j*TAU/5.+1.
+		var k := _rand(.72,1.22)
+		_limb(origin+up*(1.5+j*.14)*s,origin+Vector3(k*cos(a),3.2,k*sin(a))*s,.152*s,bark)
+		if not simple:
+			_limb(origin+up*.54*s,origin+Vector3(.56*cos(a),.02,.56*sin(a))*s,.146*s,bark)
+	var count := 7 if simple else 19
 	for j in count:
-		var r := 2.92-.51*j
-		var center := base+Vector3.UP*(1.82+j*1.04)*s
-		_add(PEAK,FIR,[0xc3ded2,0xd5ebe4,WHITE][j],center,Vector3(r,2.6,r)*s)
-		_add(PEAK,SNOW,0xecf7ff,center+Vector3.UP*.29*s,Vector3(r*.93,2.28,r*.93)*s)
+		var a := j*2.3995
+		var h := float(j)/count
+		var r := 1.45*(1.-h)+_rand(-.15,.31)
+		var dy := 3.11+2.*h+_rand(-.34,.34)
+		var center := origin+Vector3(r*sin(a),dy,r*cos(a))*s
+		var w := _rand(.85,1.47)
+		var second := dy > 4.01 or _rng.randf() < .25
+		var finish := (BUDS2 if second else BUDS) if pink else (CROWN2 if second else CROWN)
+		var shade:int = [WHITE,0xf2f6ee,0xe8efe4][j%3]
+		_add(FACET,finish,shade,center,Vector3(w,w*.924,w)*s,Vector3(_rand(-.3,.3),a,_rand(-.3,.3)))
+		if simple:
+			continue
+		for i in 4:
+			var b := _rand(0,TAU)
+			_add(STONE,finish,shade,center+Vector3(cos(b)*w,_rand(-.45,.47),sin(b)*w)*s,Vector3(.64,.68,.72)*s,Vector3(_rand(0,3),b,0))
+		if not pink and j < 11:
+			_add(FACET,BLOOM,0xc74729,center+Vector3(.83*sin(a),-.61,.83*cos(a))*s,Vector3(.137,.149,.14)*s)
 
 func _trees(trees:Array) -> void:
 	for i in trees.size():
 		var a:Array = trees[i]
-		var s:float = a[2]
 		var origin := Vector3(a[0],0.,a[1])
-		if i%5 == 2 or origin.z< -18.:
-			_fir(origin,s)
-			continue
-		_add(PEAK,SOLID,0x764531,origin+Vector3.UP*1.95*s,Vector3(.67,4.02,.67)*s)
-		for k in 5:
-			var angle := k*TAU/5.+i
-			var direction := Vector3(cos(angle),0,sin(angle))
-			_beam(origin+Vector3.UP*.37*s,origin+direction*.49*s,.122*s,WOOD)
-			var pos := origin+direction*_rand(.77,1.12)*s+Vector3.UP*_rand(2.59,3.08)*s
-			_beam(origin+Vector3.UP*1.35*s,pos,.13*s,0x74422e)
-			var shade:int = [0xe9f5ec,0xc8dbcc,WHITE,0xd8eddf][(k+i)%4]
-			var crown := BUDS if i%3 != 1 else CROWN
-			# 用三块错开的叶团代替一整颗规则球，保留卡通质感，同时让树冠有
-			# 分枝、层次和自然的轮廓。材质仍由季节统一换色。
-			for layer in 3:
-				var side := -1. if layer==0 else (1. if layer==2 else 0.)
-				var leaf_pos := pos + direction*(.16*side+_rand(-.09,.09))*s + Vector3.UP*((layer-1)*.39+_rand(-.08,.08))*s
-				var leaf_size := (1.0-.09*absf(layer-1))*Vector3(1.43,1.24,1.36)*s
-				_add(BALL,crown,shade if layer!=1 else WHITE,leaf_pos,leaf_size,Vector3(0,angle+.13*layer,.13*side))
-			for n in 3:
-				var blossom := pos+direction*.98*s+Vector3.UP*_rand(-.43,.48)*s
-				_add(STONE,BLOOM,0xffe4cf if crown == BUDS else 0xff8743,blossom,Vector3.ONE*.17*s)
-		_add(BALL,BUDS if i%3!=1 else CROWN,WHITE,origin+Vector3.UP*4.13*s,Vector3(1.78,1.35,1.96)*s)
+		_tree(origin,a[2],i%4 == 1 or i in [2,6,14,16],origin.z < -19. and i >= 24)
+	# 外圈：云杉和简化阔叶树混种，远看有高低和色块变化。
 	for i in 178:
 		var angle := TAU*i/178.
 		var point := Vector3(sin(angle)*_rand(52.,67.),0.,cos(angle)*_rand(66.,80.)-21.)
 		if point.x>0 and absf(point.z+14.65)<4.: continue
-		_fir(point,_rand(.85,1.89),true)
+		if i%3 == 0 and point.z > -40.:
+			_tree(point,_rand(.9,1.4),i%7 == 3,true)
+		else:
+			_fir(point,_rand(.85,1.89),true)
 	for i in 76:
 		var angle := TAU*i/76.
 		var p := LAKE+Vector2(cos(angle)*_rand(34.,39.),sin(angle)*_rand(28.,31.))
@@ -375,24 +537,145 @@ func _trees(trees:Array) -> void:
 func _river(x:float) -> float:
 	return -14.65+.49*sin(.29*x)
 
+func _road(x:float,z:float,margin:=0.) -> bool:
+	for o:Vector2 in [Vector2.ZERO,Vector2(margin,0),Vector2(-margin,0),Vector2(0,margin),Vector2(0,-margin)]:
+		var uv := Vector2i(((Vector2(x,z)+o+MAP_CENTER)*RESOLUTION).floor())
+		if uv.x<0 or uv.y<0 or uv.x>=_mask.get_width() or uv.y>=_mask.get_height(): continue
+		if _mask.get_pixelv(uv).r > .1: return true
+		if margin == 0.: break
+	return false
+
+func _ground_free(x:float,z:float,margin:=0.) -> bool:
+	if x> -7.6 and absf(z-_river(x))<3.12: return false
+	if _road(x,z,margin): return false
+	return not _clear.is_valid() or _clear.call(Vector2(x,z))
+
 func _vegetation() -> void:
-	for i in 2400:
-		var p := Vector3(_rand(-49.,49.),0,_rand(-22.5,35.))
-		if p.x> -7.6 and absf(p.z-_river(p.x))<3.12:
-			continue
-		var uv := Vector2i((Vector2(p.x,p.z)+MAP_CENTER)*RESOLUTION)
-		if _mask.get_pixelv(uv).r > .1: continue
-		var s := _rand(.56,1.17)
-		for j in 3:
-			_add(LEAF,GRASS,WHITE if j else 0xd8ebba,p+Vector3(j-1,.71,0)*.085*s,Vector3(.074,.164,.027)*s,Vector3(_rand(-.6,.6),i*.13,(1.-j)*.7))
-		if i%5 == 0:
-			var c:int = [0xfff2e8,0xff626d,0xfeb42d,0xfc8e98,0xeab3f2][i%7%5]
-			_add(LEAF,GRASS,WHITE,p+Vector3.UP*.13*s,Vector3(.037,.29,.034)*s)
-			for j in 4:
-				var angle := j*PI*.5+.14
-				var center := p+Vector3(.061*cos(angle),.259,.061*sin(angle))*s
-				_add(STONE,BLOOM,c,center,Vector3(.114,.077,.109)*s)
-			_add(STONE,BLOOM,0xffb730,p+Vector3.UP*.278*s,Vector3(.082,.081,.082)*s)
+	_meadow()
+	# 小灌木丛
+	for i in 260:
+		var x := _rand(-44.,44.)
+		var z := _rand(-22.,34.)
+		var sz := _rand(.18,.66)
+		if FIELD.grow(.6).has_point(Vector2(x,z)) or not _ground_free(x,z,.95): continue
+		for j in 4:
+			var pos := Vector3(x+_rand(-.5,.5),sz*.53,z+_rand(-.34,.34))
+			_add(STONE,CROWN if j%2 == 0 else CROWN2,[WHITE,0xeef3e8][j%2],pos,Vector3(sz,sz*.887,sz)*2.,Vector3(_rand(0,3),_rand(0,3),0))
+	# 野花：雏菊和虞美人成簇长在路边，主街两侧最密。
+	for i in 620:
+		var x := _rand(-44.,44.)
+		var z := _rand(-20.,34.)
+		if i < 130:
+			x = _rand(-6.,6.)
+			z = _rand(6.5,22.)
+		if FIELD.grow(.3).has_point(Vector2(x,z)) or not _ground_free(x,z,.19): continue
+		var c:int = DAISIES[_rng.randi_range(0,DAISIES.size()-1)]
+		var fancy := z > 5. and absf(x) < 9.
+		for j in 4:
+			var u := x+_rand(-.43,.43)
+			var v := z+_rand(-.36,.36)
+			var h := _rand(.19,.45)
+			if _road(u,v): continue
+			_add(POLE,BLOOM,0x508632,Vector3(u,h*.5,v),Vector3(.026,h,.026))
+			if fancy:
+				for k in 6:
+					var b := k*TAU/6.
+					_add(STONE,BLOOM,c,Vector3(u+sin(b)*.067,h+cos(b)*.05,v-cos(b)*.042),Vector3(.102,.094,.102))
+				_add(STONE,BLOOM,0xffb51e,Vector3(u,h+.026,v+.046),Vector3(.102,.094,.08))
+			else:
+				_add(STONE,BLOOM,c,Vector3(u,h,v),Vector3(.164,.114,.138),Vector3(0,_rand(0,3),0))
+	# 路面上的扁平碎石
+	for i in 2600:
+		var x := _rand(-44.,44.)
+		var z := _rand(-22.,34.)
+		if not _road(x,z) or _rng.randf() < .28: continue
+		var r := _rand(.033,.194)
+		_add(STONE,SOLID,[0xe9ad68,0xffdea0,0xffedb9,0xdcaa73][_rng.randi_range(0,3)],Vector3(x,.006,z),Vector3(r*2,r*.23,r*2*_rand(.54,1.)),Vector3(0,_rand(0,3),0))
+
+func _meadow() -> void:
+	# MultiMesh 草地：一簇三片草叶、一株麦子各做成一个小网格，按 12 米分块
+	# 实例化，视锥外整块剔除。顶点色是“根暗梢亮”的明度，实例色给出草色，
+	# UV.x 写摆动权重，风在着色器里成片吹过。
+	_blades.shader = preload("res://world/shaders/blades.gdshader")
+	_wheat.shader = _blades.shader
+	var clump := _clump()
+	var stalk := _stalk()
+	var chunks := {}
+	var field := {}
+	for i in 52000:
+		var x := _rand(-48.,48.)
+		var z := _rand(-22.5,35.)
+		if FIELD.has_point(Vector2(x,z)) or not _ground_free(x,z,.02): continue
+		var key := Vector2i(floori(x/12.),floori(z/12.))
+		if not chunks.has(key): chunks[key] = []
+		var h := _rand(.75,1.45)
+		var w := _rand(.85,1.2)
+		var t := Transform3D(Basis(Vector3.UP,_rand(0,TAU))*Basis.from_scale(Vector3(w,h,w)),Vector3(x,-.018,z))
+		chunks[key].append([t,Color.hex((BLADES[_rng.randi_range(0,4)]<<8)|255).srgb_to_linear()*_rand(.9,1.08)])
+	for i in 4600:
+		var x := _rand(FIELD.position.x,FIELD.end.x)
+		var z := _rand(FIELD.position.y,FIELD.end.y)
+		var key := Vector2i(floori(x/12.),floori(z/12.))
+		if not field.has(key): field[key] = []
+		var h := _rand(.59,1.16)
+		var t := Transform3D(Basis(Vector3.UP,_rand(0,TAU))*Basis.from_scale(Vector3(1,h,1)),Vector3(x,-.02,z))
+		field[key].append([t,Color.hex((HEADS[_rng.randi_range(0,4)]<<8)|255).srgb_to_linear()])
+	for pair in [[chunks,_blades,clump,82.],[field,_wheat,stalk,95.]]:
+		for key:Vector2i in pair[0]:
+			var list:Array = pair[0][key]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = pair[2]
+			mm.instance_count = list.size()
+			for i in list.size():
+				mm.set_instance_transform(i,list[i][0])
+				mm.set_instance_color(i,list[i][1])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = mm
+			node.material_override = pair[1]
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.visibility_range_end = pair[3]
+			node.visibility_range_end_margin = 8.
+			node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			_flowers.add_child(node)
+
+func _clump() -> ArrayMesh:
+	# 三片草叶绕中心 120° 错开、梢头外倾，高度约 0.26 米（实例再缩放）。
+	var out := [[],[],[]]
+	var a := 0.
+	for k in 3:
+		a += 2.09
+		var u := cos(a)
+		var v := sin(a)
+		var h:float = .26*[1.,.78,1.14][k]
+		_blade(out,Vector3(.052*u,0,.052*v),h,.025,Vector2(-v,u),[1.,.92,1.06][k],0.,h,Vector2(.102*u,.102*v))
+	return _commit(out)
+
+func _stalk() -> ArrayMesh:
+	# 一株麦子：两片叶子加四片麦穗，单位高度 1，实例沿 Y 缩放。
+	var out := [[],[],[]]
+	_blade(out,Vector3(0,0,0),1.,.046,Vector2(1,0),.92,0.,1.,Vector2(.055,0))
+	_blade(out,Vector3(0,.02,0),1.,.046,Vector2(0,1),.88,0.,1.,Vector2(.055,0))
+	for k in 4:
+		var b := k*PI*.5
+		_blade(out,Vector3(.036,.78+k*.041,0),.182,.061,Vector2(sin(b),cos(b)),1.08,.73,1.06,Vector2(.084+sin(b)*.048,.057*cos(b)))
+	return _commit(out)
+
+func _commit(out:Array) -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(out[0])
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray(out[1])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array(out[2])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return mesh
+
+func _blade(out:Array,base:Vector3,h:float,w:float,side:Vector2,tone:float,sway:float,top:float,tip:Vector2) -> void:
+	out[0].append_array([base-Vector3(side.x,0,side.y)*w,base+Vector3(side.x,0,side.y)*w,base+Vector3(tip.x,h,tip.y)])
+	out[1].append_array([Color(.56,.53,.5)*tone,Color(.6,.65,.65)*tone,Color(1,1,1)*tone])
+	out[2].append_array([Vector2(sway,0),Vector2(sway,0),Vector2(top,0)])
 
 func _bank(pos:Vector3,inward:Vector3,scale_factor:float) -> void:
 	var size := _rand(.24,.82)*scale_factor

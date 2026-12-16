@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode diffuse_lambert,blend_mix,depth_draw_never;
+render_mode diffuse_lambert,specular_disabled,blend_mix,depth_draw_never;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform bool winter = false;
 uniform bool night = false;
@@ -24,7 +24,7 @@ void fragment(){
 	vec3 water = winter ? vec3(.48,.82,.875) : vec3(.15,.68,.716);
 	ALBEDO = mix(water,vec3(.969,1.,1.),clamp(veins+.37*fresnel,0.,1.));
 	ROUGHNESS = winter?.18:.23;
-	SPECULAR = .64;
+	SPECULAR = 0.;
 	EMISSION = (vec3(.48,.78,.99)*fresnel*.54 + vec3(.97,.94,.85)*glint)*(night?.25:.85);
 	ALPHA = clamp((winter?.36:.24)+.11*n.r+.6*fresnel+.69*veins+.35*glint,0.,.97);
 }

@@ -108,7 +108,7 @@ func change(season: String,snowfall: String,night: bool) -> void:
 	_night = night
 	_builder.change(night,season)
 	for lamp in _lights:
-		lamp.light_energy = 2.22 if night else 1.06
+		lamp.light_energy = 1.3 if night else .35
 		lamp.light_color = Color("ffce94") if night else Color("ffebcb")
 	if keeper:
 		keeper.dress(season,snowfall,night)

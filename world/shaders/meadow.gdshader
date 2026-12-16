@@ -4,6 +4,7 @@ uniform sampler2D paths : repeat_disable, filter_linear_mipmap;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform vec3 grass : source_color;
 uniform vec3 track : source_color;
+uniform vec3 lush : source_color;
 uniform bool winter = false;
 varying vec2 point;
 varying float edge;
@@ -24,9 +25,16 @@ void fragment(){
 	float brush = texture(grain,point/5.).g-.5;
 	vec2 uv = (point+vec2(64.,48.)+vec2(grain_sample.g,brush)*.13)/vec2(128.,96.);
 	float road = texture(paths,uv).r;
-	vec3 turf = grass*(1.+.15*grain_sample.r+.12*grain_sample.g+.1*brush);
-	vec3 dirt = track*(1.+.084*grain_sample.r+.16*brush+.12*grain_sample.g);
+	// 两种草色成片交错，再撒深浅斑点，避免整片地面一个颜色。
+	float patch = clamp(.45+.22*sin(point.x*1.28)*cos(point.y*1.6)+.5*grain_sample.b+.3*brush,0.,1.);
+	vec3 turf = mix(grass,lush,patch)*(.95+.12*grain_sample.r+.1*brush);
+	turf = mix(turf,turf*vec3(.72,.86,.6),smoothstep(.22,.34,texture(grain,point*.9).r-.25)*.5);
+	vec3 dirt = track*(.96+.084*grain_sample.r+.16*brush+.12*grain_sample.g);
+	// 路边一圈更深的夯土，路面撒浅色碎石斑。
+	float rim = smoothstep(.02,.35,road)*(1.-smoothstep(.45,.9,road));
+	dirt = mix(dirt,dirt*vec3(.86,.74,.6),smoothstep(.2,.32,texture(grain,point*1.7).g-.3)*.6);
 	vec3 base = mix(turf,dirt,smoothstep(.03,.94,road));
+	base = mix(base,track*vec3(.84,.66,.42),rim*.55);
 	float ripple = sin(point.x*4.6+sin(point.y*4.1+TIME*.8))*sin(point.y*4.1+sin(point.x*5.+TIME));
 	vec3 deep = vec3(.071,.282,.352);
 	vec3 bed = mix(deep,vec3(.245,.598,.61),smoothstep(-3.4,0.,edge+grain_sample.r));

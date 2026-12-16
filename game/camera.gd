@@ -2,7 +2,7 @@ extends Camera3D
 
 # +Z is the open side of the rooms. Keep the player's preferred bearing
 # separate from temporary conversation or fishing shots.
-const LOW := .157
+const LOW := .137
 const HIGH := .935
 const DEFAULT_RANGE := 9.1
 var yaw:float = 0.
@@ -23,7 +23,7 @@ var _filter := ShaderMaterial.new()
 
 func _ready() -> void:
 	near = .055
-	far = 300.
+	far = 320.
 	fov = 39.
 	keep_aspect = Camera3D.KEEP_HEIGHT
 	current = true
@@ -164,6 +164,12 @@ func advance(dt:float,hero:Node3D,partner:Node3D,inside:bool,buildings:Dictionar
 		distance = clampf(11.1+(_range-DEFAULT_RANGE)*.46,9.5,15.)
 		distance *= maxf(1.,1.03/aspect)
 	elif not duo:
+		# 旧版透视：低机位时广角（横屏 35°→55°），瞄点抬到胸口以上，
+		# 近处草地拉开、远山压低，纵深感来自广角而不是长焦。
+		pitch = _angle+.052*(smoothstep(15.,42.,_range)-.51)
+		var low := 1.-smoothstep(.29,.91,pitch)
+		lens = (41.+low*24.) if aspect<.9 else (35.+low*20.)
+		target.y = foot.y+.63+low*(.73+.66*smoothstep(6.,11.7,_range))
 		# Retain the horizon at low angles and leave space ahead on the path.
 		target -= Vector3(sin(yaw),0,cos(yaw))*smoothstep(.12,.86,pitch)*.51
 	if duo:

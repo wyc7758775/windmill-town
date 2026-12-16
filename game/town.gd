@@ -107,8 +107,9 @@ static func xyz(a:Vector2,y:=0.)->Vector3:
 	return Vector3(a.x,y,a.y)
 
 func _ready():
+	Matte.apply.call_deferred(self)
 	nav.setup(town,homes)
-	land.build(town,homes)
+	land.build(town,homes,nav.outdoor_valid)
 	$Outdoors.add_child(fairground)
 	buildings=street.build(town)
 	var villages:Array=houses.build(homes)
@@ -237,6 +238,7 @@ func _change(manual:=true):
 	houses.change(night,season)
 	hero.dress(season,snow,night)
 	for who in people:who.dress(season,snow,night)
+	Matte.apply.call_deferred(self)
 	if room:room.change(season,snow,night)
 	_visit_tick(0.)
 	if manual:
@@ -310,16 +312,17 @@ func _enter(id:int,at:Vector2):
 		var fill:=DirectionalLight3D.new()
 		fill.rotation_degrees=Vector3(-48,-36,0)
 		fill.shadow_enabled=true
-		fill.light_energy=.78
+		fill.light_energy=.6
 		room.add_child(fill)
 		var env:=Environment.new()
 		env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 		env.ambient_light_color=Color("f9e6cd")
-		env.ambient_light_energy=.57
+		env.ambient_light_energy=.42
 		env.background_mode=Environment.BG_COLOR
 		env.background_color=Color("99765a")
 		cam.environment=env
 		room.change(season,snow,night)
+		Matte.apply(room)
 	else:cam.environment=null
 	nav.enter(id,boxes)
 	p=nav.nearest(at)

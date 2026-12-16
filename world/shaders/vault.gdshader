@@ -21,12 +21,14 @@ float stars(vec3 ray) {
 void sky() {
 	vec3 ray = EYEDIR;
 	float h = smoothstep(-.035,.52,ray.y);
-	vec3 day = mix(vec3(.997,.91,.75),vec3(.38,.72,.93),pow(h,.52));
+	// 旧版的饱和天蓝：地平线淡青、天顶深蓝，地平线以下偏暖。
+	vec3 day = mix(vec3(.76,.955,1.),vec3(.02,.337,.839),pow(h,.62));
+	day = mix(vec3(.98,.9,.78),day,smoothstep(-.06,.02,ray.y));
 	vec3 base = mix(day,vec3(.75,.82,.88),haze * .82);
 	if (!night) {
 		vec2 uv = ray.xz / (max(ray.y, .0)+.125) * .085;
 		float cloud = texture(grain, uv).r * .76 + texture(grain, uv*3.2).r * .24;
-		base = mix(base, vec3(1.,.991,.959), smoothstep(.5,.735,cloud)*smoothstep(-.03,.19,ray.y)*.88);
+		base = mix(base, vec3(1.,.991,.959), smoothstep(.56,.76,cloud)*smoothstep(-.03,.19,ray.y)*.7);
 		float sun = max(0.,dot(ray,normalize(vec3(-.52,.61,.47))));
 		base += vec3(1.,.95,.68) * (pow(sun,22.)*.27+smoothstep(.9991,.99945,sun));
 	} else {

@@ -22,6 +22,15 @@ func _initialize():
 		town.cam.yaw=s[2]
 		town.hero.global_position=Vector3(s[1].x,0,s[1].y)
 		for k in 45:await process_frame
-		root.get_viewport().get_texture().get_image().save_png("/tmp/wt_%s.png"%s[0])
-		print("CAPTURE ",s[0])
+		var img:=root.get_viewport().get_texture().get_image()
+		img.save_png("/tmp/wt_%s.png"%s[0])
+		# 过曝统计：跳过顶部 HUD 区域，统计三通道都接近纯白的像素占比。
+		var white:=0
+		var total:=0
+		for y in range(img.get_height()/8,img.get_height(),4):
+			for x in range(0,img.get_width(),4):
+				var c:=img.get_pixel(x,y)
+				total+=1
+				if minf(c.r,minf(c.g,c.b))>.93:white+=1
+		print("CAPTURE ",s[0]," white=%.4f"%(float(white)/total))
 	quit()
