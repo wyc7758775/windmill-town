@@ -7,6 +7,8 @@ const SHOTS := [
 	["square", Vector2(-6, 4), 0.6, "spring"],
 	["meadow", Vector2(9, 20), -0.8, "summer"],
 	["autumn", Vector2(0, 10), 0.3, "autumn"],
+	["vista", Vector2(10, -6), 3.14, "summer"],
+	["north", Vector2(4, 30), 0.0, "spring"],
 ]
 var town:Node
 func _initialize():

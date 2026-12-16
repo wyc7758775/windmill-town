@@ -28,7 +28,7 @@ void fragment(){
 	// 两种草色成片交错，再撒深浅斑点，避免整片地面一个颜色。
 	float patch = clamp(.45+.22*sin(point.x*1.28)*cos(point.y*1.6)+.5*grain_sample.b+.3*brush,0.,1.);
 	vec3 turf = mix(grass,lush,patch)*(.95+.12*grain_sample.r+.1*brush);
-	turf = mix(turf,turf*vec3(.72,.86,.6),smoothstep(.22,.34,texture(grain,point*.9).r-.25)*.5);
+	turf = mix(turf,turf*vec3(.8,.9,.7),smoothstep(.05,.5,texture(grain,point*.45).r-.2)*.35);
 	vec3 dirt = track*(.96+.084*grain_sample.r+.16*brush+.12*grain_sample.g);
 	// 路边一圈更深的夯土，路面撒浅色碎石斑。
 	float rim = smoothstep(.02,.35,road)*(1.-smoothstep(.45,.9,road));

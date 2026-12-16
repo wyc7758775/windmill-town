@@ -7,9 +7,9 @@ enum {SOLID, BUDS, CROWN, FIR, LAMP, SNOW, BLOOM, GRASS, RIDGE, HIGH, ICING, BUD
 # field, road, flowering trees, shade trees, pine, grass, foothills, highlands, peaks,
 # deep field, deep shade trees, pale flowering trees（取自旧版 Three.js 的季节色）
 const PALETTES := {
-	"spring":["b2d959","f5d293","ff9aa7","9dcf41","2f7d5b","5fa43a","4f9f6c","8fae8c","e1f0ed","65ac3a","4c9437","ffced8"],
-	"summer":["97d85b","f0cd8c","70b943","88cb38","236f50","449449","3a9166","68a380","94bbb0","499f45","34894a","bbdd54"],
-	"autumn":["e6b458","f8d192","ff8434","e9a436","4f7a4c","bd8037","a36543","b1815f","d1b8a3","c98535","c7541b","ffce4d"],
+	"spring":["b2d959","f5d293","ff9aa7","9dcf41","2f7d5b","5fa43a","5aa35a","6f9e95","9ab6cc","65ac3a","4c9437","ffced8"],
+	"summer":["97d85b","f0cd8c","70b943","88cb38","236f50","449449","4a9850","5f9488","8eaac4","499f45","34894a","bbdd54"],
+	"autumn":["e6b458","f8d192","ff8434","e9a436","4f7a4c","bd8037","a8763f","8f7d68","a3a9bf","c98535","c7541b","ffce4d"],
 	"winter":["e7f2f7","c5d9e5","d5ecff","dfebed","4f7f86","a4c6d1","598197","91afc4","fafbff","bbd9e4","749da6","fffafa"]
 }
 const GRASS_TINT := {"spring":Color(1,1,1),"summer":Color(.86,1.,.8),"autumn":Color(1.28,.9,.5),"winter":Color(1,1,1)}
@@ -58,6 +58,7 @@ var _wheat := ShaderMaterial.new()
 var _sky_life := Node3D.new()
 var _petals := MultiMeshInstance3D.new()
 var _drift := ShaderMaterial.new()
+var _cloud := ShaderMaterial.new()
 var _grain := ImageTexture.create_from_image(preload("res://assets/grain.res"))
 
 func build(town:Dictionary, homes:Array, clear:=Callable()) -> void:
@@ -129,8 +130,10 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	_sun.light_energy = (.21+.21*flux) if night else (.6 if snowing else .72)
 	_env.ambient_light_color = Color("718fcb" if night else ("e4ecf4" if frost else "e8efff"))
 	_env.ambient_light_energy = (.20+.12*flux) if night else (.36 if frost else .3)
-	_env.fog_light_color = Color("14213c" if night else ("cadde6" if frost else "fff3df"))
-	_env.fog_density = 1. if heavy else (.9 if snowing else (.82 if night else .74))
+	_env.fog_light_color = Color("14213c" if night else ("cadde6" if frost else "dce9f2"))
+	_env.fog_density = 1. if heavy else (.9 if snowing else (.82 if night else .5))
+	_env.fog_aerial_perspective = 0. if snowing or night else .4
+	_cloud.set_shader_parameter("dim",.86 if snowing else 1.)
 	_env.fog_depth_begin = 6. if heavy else (14. if snowing else 23.)
 	_env.fog_depth_end = 48. if heavy else (70. if snowing else 92.)
 
@@ -340,34 +343,47 @@ func _weather() -> void:
 	_petals.custom_aabb = _snowfall.custom_aabb
 	_petals.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_petals)
-	# 远处的棉花云：一圈 22 朵，不受雾和光照影响。
+	# 唯美积云：远处一圈高耸的平底积云，天上再散几朵小云；不受雾影响。
 	var puff := SphereMesh.new()
 	puff.radius = 1.
 	puff.height = 2.
-	puff.radial_segments = 14
-	puff.rings = 7
-	var cloud_mat := StandardMaterial3D.new()
-	cloud_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cloud_mat.albedo_color = Color("fffef6")
-	cloud_mat.disable_fog = true
+	puff.radial_segments = 18
+	puff.rings = 9
+	_cloud.shader = preload("res://world/shaders/cumulus.gdshader")
+	var pieces := []
+	for i in 26:
+		var far := i < 18
+		var a := i*2.39996+.4
+		var r := _rand(140.,195.) if far else _rand(75.,110.)
+		var floor_y := _rand(16.,30.) if far else _rand(38.,52.)
+		var center := Vector3(sin(a)*r,floor_y,cos(a)*r-21.)
+		var size := _rand(1.,1.9) if far else _rand(.45,.8)
+		var frame := Basis(Vector3.UP,a+PI*.5)
+		var width := _rand(14.,24.)*size
+		var tall := _rand(8.,17.)*size if far else 4.*size
+		var count := 22 if far else 9
+		for j in count:
+			var f := float(j)/count
+			var x := _rand(-.5,.5)*width*(1.-.55*f)
+			var y := tall*f*_rand(.6,1.)
+			var rad := (_rand(3.,6.)*size)*(1.-.35*f)+(1.5*size if j < 5 else 0.)
+			var pos := center+frame*Vector3(x,y,_rand(-.25,.25)*width*.4)
+			# 底层的云团压扁，形成柔和的平底。
+			var squash := .55 if j < 6 else 1.
+			pieces.append([Transform3D(frame*Basis.from_scale(Vector3(rad*1.25,rad*squash,rad)),pos),Color(floor_y,floor_y+tall+4.*size,0,0)])
 	var clouds := MultiMesh.new()
 	clouds.transform_format = MultiMesh.TRANSFORM_3D
+	clouds.use_custom_data = true
 	clouds.mesh = puff
-	clouds.instance_count = 22*10
-	for i in 22:
-		var a := i*2.39996
-		var r := _rand(95.,118.)
-		var center := Vector3(sin(a)*r,_rand(14.,34.),cos(a)*r-21.)
-		var frame := Basis(Vector3.UP,a)*Basis.from_scale(Vector3.ONE*_rand(.7,1.7))
-		for j in 9:
-			var x := _rand(-9,9)
-			var h := _rand(1.38,4.3)*(1.-.052*absf(x))
-			clouds.set_instance_transform(i*10+j,Transform3D(frame*Basis.from_scale(Vector3(h*1.6,h,h)),center+frame*Vector3(x,h*.79,_rand(-1,1))))
-		clouds.set_instance_transform(i*10+9,Transform3D(frame*Basis.from_scale(Vector3(12,.76,2)),center+frame*Vector3(0,.32,0)))
+	clouds.instance_count = pieces.size()
+	for i in pieces.size():
+		clouds.set_instance_transform(i,pieces[i][0])
+		clouds.set_instance_custom_data(i,pieces[i][1])
 	var sky_node := MultiMeshInstance3D.new()
 	sky_node.multimesh = clouds
-	sky_node.material_override = cloud_mat
+	sky_node.material_override = _cloud
 	sky_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sky_node.custom_aabb = AABB(Vector3(-260,0,-280),Vector3(520,140,520))
 	_sky_life.add_child(sky_node)
 
 func _path(a:Vector2,b:Vector2,w:float,v:float) -> void:
@@ -433,23 +449,25 @@ func _hills() -> void:
 		var segments := 256
 		for i in segments+1:
 			var a := TAU*i/segments
-			var profile := 13.+8.8*layer+(4.+1.9*layer)*sin(a*7.+layer*2.34)+4.4*cos(a*11.+layer*3.2)+3.5*sin(19.*a+layer)+1.6*cos(47.*a)+1.1*sin(89.*a)
+			# 近处一层是圆润起伏的绿丘，越远越高越陡，最后是带雪的远山。
+			var rough := .35+.65*layer*.5
+			var profile := 9.+7.6*layer+(3.4+2.*layer)*sin(a*7.+layer*2.34)+4.4*cos(a*11.+layer*3.2)+rough*(3.5*sin(19.*a+layer)+1.6*cos(47.*a)+1.1*sin(89.*a))
 			profile *= 1.-.56*exp(-18.*(1.+cos(a+.22)))
 			for j in rows+1:
 				var v := float(j)/rows
 				var angle := a+.022*sin(17.*a+v*3.)*(1.-v)
-				var fold := sin(a*33.+v*3.2+layer)+.44*sin(95.*a+v*1.9)+.23*cos(177.*a+v*6.)
+				var fold := (sin(a*33.+v*3.2+layer)+.44*sin(95.*a+v*1.9)+.23*cos(177.*a+v*6.))*rough
 				var r := 63.+layer*21.+24.*v+fold*(2.+2.*v)
 				var y := -7.+(maxf(profile,4.)+7.)*v+2.3*fold*v*(1.-v)
 				var tone := clampf(.84+.113*cos(a*27.+v*2.)+.102*fold,.57,1.)
 				st.set_color(Color(tone,tone,tone))
-				st.set_normal(Vector3(-sin(angle),1.45,-cos(angle)).normalized())
 				st.add_vertex(Vector3(sin(angle)*r,y,-21.+cos(angle)*r*1.12))
 				if i and j:
 					var k := i*(rows+1)+j
 					var m := k-rows-1
 					for idx in [m-1,k-1,k,m-1,k,m]:
 						st.add_index(idx)
+		st.generate_normals()
 		var ridge := MeshInstance3D.new()
 		ridge.mesh = st.commit()
 		ridge.material_override = _colors[RIDGE+layer]
