@@ -57,6 +57,7 @@ var _blades := ShaderMaterial.new()
 var _wheat := ShaderMaterial.new()
 var _sky_life := Node3D.new()
 var _petals := MultiMeshInstance3D.new()
+var _firs: Array = []
 var _drift := ShaderMaterial.new()
 var _cloud := ShaderMaterial.new()
 var _grain := ImageTexture.create_from_image(preload("res://assets/grain.res"))
@@ -69,6 +70,7 @@ func build(town:Dictionary, homes:Array, clear:=Callable()) -> void:
 	_ground_cover(town.paths,homes)
 	_hills()
 	_trees(town.trees)
+	_plant_firs()
 	_vegetation()
 	_waterfront(town.bridgeX,town.bridgeZ)
 	_illumination(town.lamps)
@@ -96,6 +98,7 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	_flakes.set_shader_parameter("wind",.84 if heavy else .31)
 	_flakes.set_shader_parameter("tint",Color("b9d4ed" if night else "ffffff"))
 	_ground.set_shader_parameter("winter",frost)
+	Fir.material().set_shader_parameter("frost",frost)
 	_ground.set_shader_parameter("grass",Color(p[0]))
 	_ground.set_shader_parameter("track",Color(p[1]))
 	_surface.set_shader_parameter("winter",frost)
@@ -475,18 +478,39 @@ func _hills() -> void:
 		add_child(ridge)
 
 func _fir(base:Vector3,s:float,distant:=false) -> void:
-	# 层层错开的低多边形云杉：每层略微旋转、倾斜，颜色由深到浅，顶上压一层雪。
-	_add(TRUNK,SOLID,0x6f4330,base+Vector3.UP*.7*s,Vector3(.42,1.4,.42)*s)
-	var tiers := 3 if distant else 4
-	var turn := _rand(0,TAU)
-	for j in tiers:
-		var f := float(j)/tiers
-		var r := (2.15-1.45*f)*_rand(.92,1.06)
-		var h := 1.55-.25*f
-		var center := base+Vector3.UP*(1.55+j*.92)*s
-		var tilt := Vector3(_rand(-.06,.06),turn+j*.7,_rand(-.06,.06))
-		_add(PEAK,FIR,[0xd2e6dc,0xe4f1ea,0xf3faf6,WHITE][j],center,Vector3(r,h,r)*s,tilt)
-		_add(PEAK,SNOW,0xecf7ff,center+Vector3.UP*.2*s,Vector3(r*.9,h*.8,r*.9)*s,tilt)
+	# 写实云杉（暮雪星愿同款），先记下位置，最后按种子分批做成 MultiMesh。
+	_firs.append([base,s,1 if distant else 0])
+
+func _plant_firs() -> void:
+	var batches := {}
+	for f:Array in _firs:
+		var key:int = _rng.randi_range(0,Fir.SEEDS.size()-1)*4+f[2]
+		if not batches.has(key):
+			batches[key] = []
+		var base:Vector3 = f[0]
+		var s:float = f[1]
+		var rot := _rand(0,TAU)
+		var basis := Basis.from_euler(Vector3(.054*cos(rot+base.x),rot,.044*sin(rot-base.z)),EULER_ORDER_YXZ)
+		var c := .85+.125*cos(base.x+rot)
+		basis = basis*Basis.from_scale(Vector3(s*c,s*(.94+_rng.randf()*.42),s*c*(1.+.16*sin(base.z*.52))))
+		batches[key].append(Transform3D(basis,base-Vector3(0,.078,0)))
+	for key:int in batches:
+		var list:Array = batches[key]
+		for part in 2:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = Fir.mesh(Fir.SEEDS[key/4],key%4) if part == 0 else Fir.trunk()
+			mm.instance_count = list.size()
+			for i in list.size():
+				mm.set_instance_transform(i,list[i])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = mm
+			node.material_override = Fir.material() if part == 0 else Fir.bark()
+			if key%4 != 0:
+				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(node)
+	Fir.material().set_shader_parameter("sun_dir",SUN)
+	_firs.clear()
 
 func _limb(a:Vector3,b:Vector3,r:float,rgb:int) -> void:
 	# 锥形枝干：底端粗、末端细，从 a 指向 b。
@@ -532,25 +556,22 @@ func _trees(trees:Array) -> void:
 	for i in trees.size():
 		var a:Array = trees[i]
 		var origin := Vector3(a[0],0.,a[1])
-		_tree(origin,a[2],i%4 == 1 or i in [2,6,14,16],origin.z < -19. and i >= 24)
+		_fir(origin,a[2]*_rand(1.7,2.3))
 	# 外圈：云杉和简化阔叶树混种，远看有高低和色块变化。
 	for i in 178:
 		var angle := TAU*i/178.
 		var point := Vector3(sin(angle)*_rand(52.,67.),0.,cos(angle)*_rand(66.,80.)-21.)
 		if point.x>0 and absf(point.z+14.65)<4.: continue
-		if i%3 == 0 and point.z > -40.:
-			_tree(point,_rand(.9,1.4),i%7 == 3,true)
-		else:
-			_fir(point,_rand(.85,1.89),true)
+		_fir(point,_rand(1.4,3.4),true)
 	for i in 76:
 		var angle := TAU*i/76.
 		var p := LAKE+Vector2(cos(angle)*_rand(34.,39.),sin(angle)*_rand(28.,31.))
 		if p.y< -24. and absf(p.x-10.7)>3.4:
-			_fir(Vector3(p.x,0,p.y),_rand(.73,1.41))
+			_fir(Vector3(p.x,0,p.y),_rand(1.1,2.6))
 	for island:Vector3 in ISLANDS:
 		for i in 4:
 			var point := Vector3(island.x+cos(1.82*i)*island.z*.48,0,island.y+sin(1.82*i)*island.z*.51)
-			_fir(point,_rand(.68,1.24))
+			_fir(point,_rand(.9,2.))
 
 func _river(x:float) -> float:
 	return -14.65+.49*sin(.29*x)

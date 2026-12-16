@@ -395,19 +395,13 @@ func _terrace(p:Node3D) -> void:
 		_round(STEEL,x,0.36,5.37,0.037,0.463)
 		_round(STEEL,x,0.169,5.37,0.227,0.039)
 		_box(HONEY,x+0.244*s,0.829,5.37,0.076,0.486,0.513)
-		_round(OAK,4.55*s,3,-1.789,0.172,6.12)
-	var canopy := MultiMeshInstance3D.new()
-	var crown := MultiMesh.new()
-	crown.transform_format=MultiMesh.TRANSFORM_3D
-	crown.mesh=_forms[1]
-	crown.instance_count=16
-	for j in 16:
-		var side := -1 if j < 8 else 1
-		var center := Vector3(4.55*side+1.152*sin(j*2.4),6.078+0.81*sin(j*1.3),-1.789+cos(j*2.4))
-		crown.set_instance_transform(j,Transform3D(Basis.from_scale(Vector3(2.41,2.36,2.47)),center))
-	canopy.multimesh=crown
-	canopy.material_override=_leaves
-	p.add_child(canopy)
+		# 两侧遮阴树换成暮雪星愿同款云杉
+		for part in 2:
+			var tree := MeshInstance3D.new()
+			tree.mesh = Fir.mesh(Fir.SEEDS[2 if s < 0 else 5]) if part == 0 else Fir.trunk()
+			tree.material_override = Fir.material() if part == 0 else Fir.bark()
+			tree.transform = Transform3D(Basis(Vector3.UP,s*1.3).scaled(Vector3(2.6,2.75,2.6)),Vector3(4.55*s,-.08,-1.789))
+			p.add_child(tree)
 	_round(APRON,-2.821,0.694,4.799,0.057,1.109)
 	_round(HONEY,-2.821,1.235,4.799,0.752,0.092)
 	_drink(-2.52,1.287,4.871,WHITE)

@@ -43,6 +43,11 @@ var tumble := -1.0
 var boost := false
 var skate_w := 0.0
 var skate_sprint := 0.0
+## 溜冰装：长裤包住胯部和腰线，鞋底加冰刀；溜冰时替换裙子
+var skate_kit: Node3D
+var blades: Array[Node3D] = []
+var _kit_on := false
+const PANTS := 0x34405e
 const SKATE_STRIDE := 3.4
 
 func _enter_tree() -> void:
@@ -124,6 +129,16 @@ func _ready():
 		_oval(shoe,0xfff9f3,Vector3(0,.031,.033),Vector3(.073,.034,.081))
 		_oval(shoe,0xcd2032,Vector3(0,.051,.072),Vector3(.08,.015,.025))
 		_oval(shoe,0xf4bf57,Vector3(s*.078,.033,.071),Vector3(.013,.016,.016))
+	skate_kit=_joint(body,"SkateKit",Vector3.ZERO)
+	# 胯部做成一段到腰线的裤腰，前倾时盖住上衣下摆与胯之间的缝
+	Forms._section(skate_kit,"skate_pants",PANTS,[[.74,.11],[.79,.175],[.86,.2],[.93,.205],[1.,.19],[1.05,.17]],.82)
+	for i in 2:
+		var blade:=_joint(feet[i],"Blade",Vector3.ZERO)
+		_oval(blade,0xd9dee6,Vector3(0,-.118,.045),Vector3(.012,.018,.2))
+		_oval(blade,0x2b2b33,Vector3(0,-.086,.045),Vector3(.03,.016,.12))
+		blades.append(blade)
+	skate_kit.visible=false
+	for b in blades: b.visible=false
 	if use_rig:
 		# Blender 蒙皮手臂、腿和脖子，关节节点继续驱动骨骼。
 		var joints:={"Hips":body,"Spine":spine,"Neck":neck}
@@ -150,7 +165,7 @@ func dress(season:String,snow:String,night:bool):
 		var sleeve:=Forms._paint(0xe94b43 if winter.visible else (0xc4784f if vest.visible else 0xfff8f3))
 		rig.paint("Sleeve",sleeve)
 		rig.paint("Fore",sleeve)
-		rig.paint("Leg",Forms._paint(SKIN))
+		rig.paint("Leg",Forms._paint(PANTS if _kit_on else SKIN))
 		rig.paint("Skin",Forms._paint(SKIN))
 
 func wave():
@@ -278,6 +293,7 @@ func _skate_layer(dt:float,speed:float,mode:String,smooth:float) -> void:
 	# 溜冰整套动作来自 Blender 片段：慢速张手滑行，巡航背手，Shift 冲刺双臂大摆。
 	var skating:bool=mode=="skate" and rig!=null and rig.has_clip("SkateBack")
 	skate_w=lerpf(skate_w,1. if skating else 0.,smooth*.6)
+	_wear_kit(mode=="skate")
 	if skate_w<.01 or rig==null:
 		return
 	skate_sprint=lerpf(skate_sprint,1. if boost and speed>1. else 0.,1.-exp(-dt*3.5))
@@ -295,6 +311,19 @@ func _skate_layer(dt:float,speed:float,mode:String,smooth:float) -> void:
 		var node:Node3D=pair[0]
 		node.quaternion=node.quaternion.slerp(rot.get(pair[1],Quaternion.IDENTITY),skate_w)
 	skirt.rotation.x=lerpf(skirt.rotation.x,-.2-.15*skate_sprint,skate_w)
+
+func _wear_kit(on:bool) -> void:
+	if on==_kit_on:
+		return
+	_kit_on=on
+	skirt.visible=not on
+	skate_kit.visible=on
+	for b in blades: b.visible=on
+	if rig:
+		rig.paint("Leg",Forms._paint(PANTS if on else SKIN))
+	for k in knees:
+		for c in k.get_children():
+			if c is MeshInstance3D: c.visible=not on
 
 func _leg(i:int,s:float,mode:String,speed:float,length:float):
 	var u:=fposmod(phase/TAU+.5*(1-i)+.5,1.)-.5
