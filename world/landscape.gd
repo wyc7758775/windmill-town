@@ -72,6 +72,7 @@ func build(town:Dictionary, homes:Array, clear:=Callable()) -> void:
 	_weather()
 	_ground_cover(town.paths,homes)
 	# _hills()  远山改由全景贴图提供
+	_valley()
 	_trees(town.trees)
 	_plant_firs()
 	_vegetation()
@@ -460,6 +461,91 @@ func _ground_cover(paths:Array,homes:Array) -> void:
 	_plain("锦鱼河",Vector3(38.75,-.05,-14.65),Vector2(93.5,8),0,_surface)
 	_plain("风车湖",Vector3(10.7,-.05,-54),Vector2(65,53),0,_surface)
 
+# ---- 雪谷：小镇可走范围保持平地，外圈起伏抬升成长满云杉的雪坡（暮雪星愿的山谷构图）
+var _relief := FastNoiseLite.new()
+var _snowmat := ShaderMaterial.new()
+const LAKE_RX := 40.
+const LAKE_RZ := 33.
+
+func _outside(x:float,z:float) -> float:
+	# 到平地区域的距离（米）：主镇矩形 ∪ 北面风车湖椭圆
+	var box := maxf(maxf(absf(x)-53.,z-38.),-25.-z)
+	var e := Vector2((x-LAKE.x)/LAKE_RX,(z-LAKE.y)/LAKE_RZ)
+	var oval := (e.length()-1.)*minf(LAKE_RX,LAKE_RZ)
+	return maxf(0.,minf(box,oval))
+
+func height_at(x:float,z:float) -> float:
+	var d := _outside(x,z)
+	if d <= 0.:
+		return -.35
+	var n := _relief.get_noise_2d(x,z)
+	var ramp := smoothstep(0.,34.,d)
+	return -.35+ramp*(5.+d*.16+9.*(.5+.5*n))+smoothstep(0.,6.,d)*1.6*_relief.get_noise_2d(x*3.1,z*3.1)
+
+func _valley() -> void:
+	_relief.seed = 7391
+	_relief.frequency = .018
+	_relief.fractal_octaves = 3
+	_snowmat.shader = preload("res://world/shaders/snow.gdshader")
+	_snowmat.set_shader_parameter("grain",_grain)
+	_snowmat.set_shader_parameter("sun_dir",SUN)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const STEP := 2.5
+	const X0 := -190.
+	const Z0 := -215.
+	const N := 156
+	for j in N+1:
+		for i in N+1:
+			var x := X0+i*STEP
+			var z := Z0+j*STEP
+			st.add_vertex(Vector3(x,height_at(x,z),z))
+	for j in N:
+		for i in N:
+			var a := j*(N+1)+i
+			st.add_index(a); st.add_index(a+1); st.add_index(a+N+1)
+			st.add_index(a+1); st.add_index(a+N+2); st.add_index(a+N+1)
+	st.generate_normals()
+	var node := MeshInstance3D.new()
+	node.name = "雪谷"
+	node.mesh = st.commit()
+	node.material_override = _snowmat
+	add_child(node)
+	# 雪坡上的密林：近坡用完整云杉，远坡用简化版
+	for i in 1500:
+		var x := _rand(-185.,185.)
+		var z := _rand(-210.,155.)
+		var d := _outside(x,z)
+		if d < 2.5 or d > 120.:
+			continue
+		var y := height_at(x,z)
+		_firs.append([Vector3(x,y,z),_rand(1.2,3.6),0 if d < 22. else (1 if d < 60. else 2)])
+	# 镇里空地上的雪堆：扁圆、表面微微起伏
+	var drift := SphereMesh.new()
+	drift.radial_segments = 20
+	drift.rings = 8
+	drift.is_hemisphere = true
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = drift
+	var spots: Array[Transform3D] = []
+	for i in 900:
+		if spots.size() >= 170: break
+		var x := _rand(-48.,48.)
+		var z := _rand(-22.,34.)
+		if not _ground_free(x,z,1.6) or absf(z-_river(x)) < 6.: continue
+		var r := _rand(.45,1.4)
+		var b := Basis(Vector3.UP,_rand(0,TAU)).scaled(Vector3(r,r*_rand(.1,.18),r*_rand(.6,1.)))
+		spots.append(Transform3D(b,Vector3(x,-.04,z)))
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		mm.set_instance_transform(i,spots[i])
+	var drifts := MultiMeshInstance3D.new()
+	drifts.name = "雪堆"
+	drifts.multimesh = mm
+	drifts.material_override = _snowmat
+	_snow.add_child(drifts)
+
 func _hills() -> void:
 	# Each ridge undulates in three dimensions. The jagged snow line follows
 	# the folds, leaving the saddle below the moon open to the night sky.
@@ -580,6 +666,7 @@ func _trees(trees:Array) -> void:
 		var angle := TAU*i/178.
 		var point := Vector3(sin(angle)*_rand(52.,67.),0.,cos(angle)*_rand(66.,80.)-21.)
 		if point.x>0 and absf(point.z+14.65)<4.: continue
+		point.y = height_at(point.x,point.z)
 		_fir(point,_rand(1.4,3.4),true)
 	for i in 76:
 		var angle := TAU*i/76.

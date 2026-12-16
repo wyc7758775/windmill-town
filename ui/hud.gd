@@ -227,7 +227,9 @@ func status(day:int,minute:int,season:String,night:bool,location:String,score:in
 		_night=night
 		_dial.queue_redraw()
 	_time.text="%02d:%02d" % [floori(minute/60.0)%24,minute%60]
-	_date.text="%s %d日  %s" % [Timeline.NAMES[Timeline.month(day)],Timeline.date(day),Timeline.WEEK[(day-1)%7]]
+	# 季节名跟随场景实际季节（季节锁定时日历月份可能不同）
+	var shown:int=Timeline.SEASONS.find(season)
+	_date.text="%s %d日  %s" % [Timeline.NAMES[shown if shown>=0 else Timeline.month(day)],Timeline.date(day),Timeline.WEEK[(day-1)%7]]
 	_score.text="积分 %d" % score
 	_location.text=location
 	_location.visible=not location.is_empty()
