@@ -21,17 +21,13 @@ func _initialize():
 	sky_mat.set_shader_parameter("atlas",load("res://assets/textures/alpenglow.png"))
 	var sky := Sky.new(); sky.sky_material = sky_mat
 	env.sky = sky; env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("a7b2c9"); env.ambient_light_energy = .5
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.fog_enabled = true; env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color("b7a9b4"); env.fog_depth_begin = 18.; env.fog_depth_end = 110.; env.fog_sun_scatter = .55
-	env.glow_enabled = true
+	Grade.environment(env,1.)
 	var we := WorldEnvironment.new(); we.environment = env; root.add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.basis = Basis.looking_at(-Vector3(-.39,.216,-1.).normalized(),Vector3.UP)
-	sun.light_color = Color("ffc68f"); sun.light_energy = 1.75; sun.shadow_enabled = true
+	Grade.sun(sun)
 	root.add_child(sun)
+	Grade.lights(root)
+	Grade.post(cam,1.)
 	for k in 40: await process_frame
 	root.get_viewport().get_texture().get_image().save_png("/tmp/wt_xmas_view.png")
 	print("VIEW saved")

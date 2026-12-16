@@ -4,6 +4,9 @@ class_name Matte
 # 角色（group "actor"）用柔光：包裹式漫反射让暗部不发死，轮廓光把人物
 # 从背景里托出来，皮肤和布料都有体积感，而不是一张平涂的画布。
 static func apply(root:Node,soft:=false) -> void:
+	# 暮雪星愿导入的写实资产保留原始 PBR 材质
+	if root.is_in_group("xmas"):
+		return
 	soft = soft or root.is_in_group("actor")
 	if root is GeometryInstance3D:
 		var g := root as GeometryInstance3D

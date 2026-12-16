@@ -2,6 +2,8 @@ extends SceneTree
 # 把 tools/xmas/cdp_dump.mjs + xmas_split.py 导出的暮雪星愿场景组装成 Godot 场景。
 # 用法（必须带窗口运行：headless 的空渲染器不保存 MultiMesh 实例）：Godot --path . --script tools/xmas/import_xmas.gd -- <导出目录> <输出.scn> [节点id,节点id...]
 # 只给节点 id 时，只导入这些节点及其子树（世界坐标保持不变）。
+# 区域模式：第三个参数写 box:x0,y0,z0,x1,y1,z1[,ox,oy,oz]，只保留该世界范围内可见的物体/实例，
+# 大网格（地形）按三角形裁切；结果平铺为世界坐标并整体减去 (ox,oy,oz)。
 var dir:String
 var meta:Dictionary
 var nodes:Array
@@ -15,13 +17,21 @@ func _initialize():
 	dir = args[0]
 	var out:String = args[1]
 	var only := []
-	if args.size() > 2 and not args[2].is_empty():
+	var region := ""
+	if args.size() > 2 and args[2].begins_with("box:"):
+		region = args[2].substr(4)
+	elif args.size() > 2 and not args[2].is_empty():
 		for s in args[2].split(","): only.append(int(s))
 	meta = JSON.parse_string(FileAccess.get_file_as_string(dir+"/meta.json"))
 	nodes = meta.nodes
 	var root := Node3D.new()
 	root.name = "XmasValley"
-	if only.is_empty():
+	if not region.is_empty():
+		var v := region.split_floats(",")
+		_box = AABB(Vector3(v[0],v[1],v[2]),Vector3(v[3]-v[0],v[4]-v[1],v[5]-v[2]))
+		if v.size() >= 9: _shift = Vector3(v[6],v[7],v[8])
+		_region(root)
+	elif only.is_empty():
 		for n in nodes:
 			if n.parent < 0: _build(n,root)
 	else:
@@ -37,6 +47,118 @@ func _initialize():
 	var err := ResourceSaver.save(packed,out,ResourceSaver.FLAG_COMPRESS)
 	print("XMAS_IMPORT nodes=%d meshes=%d mats=%d -> %s err=%d" % [built.size(),meshes.size(),materials.size(),out,err])
 	quit()
+
+var _box := AABB()
+var _shift := Vector3.ZERO
+
+func _visible_chain(n:Dictionary) -> bool:
+	var p := n
+	while true:
+		if not p.visible: return false
+		if int(p.parent) < 0: return true
+		p = nodes[int(p.parent)]
+	return true
+
+func _region(root:Node3D) -> void:
+	var kept := 0
+	for n in nodes:
+		if n.type != "Mesh" or not n.has("geo") or not _visible_chain(n): continue
+		var skip := false
+		for mi in n.mat:
+			if String(meta.mats[int(mi)].type) in ["ShaderMaterial","RawShaderMaterial"]: skip = true
+		if skip: continue
+		var w := _world(n)
+		if n.has("inst"):
+			var keep: Array[Transform3D] = []
+			var cols: Array[Color] = []
+			var f:Array = n.inst
+			for i in int(n.get("count",0)):
+				var t := w*_xf(f.slice(i*16,i*16+16))
+				if _box.has_point(t.origin):
+					keep.append(Transform3D(t.basis,t.origin-_shift))
+					if n.has("instColor"):
+						var c:Array = n.instColor
+						cols.append(Color(c[i*3],c[i*3+1],c[i*3+2]))
+			if keep.is_empty(): continue
+			var mesh := _mesh(int(n.geo),n.mat)
+			if mesh == null: continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = not cols.is_empty()
+			mm.mesh = mesh
+			mm.instance_count = keep.size()
+			for i in keep.size():
+				mm.set_instance_transform(i,keep[i])
+				if mm.use_colors: mm.set_instance_color(i,cols[i])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "Inst_%d" % n.id
+			mmi.multimesh = mm
+			if not n.get("cast",false): mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(mmi)
+			kept += keep.size()
+			continue
+		var mesh := _mesh(int(n.geo),n.mat)
+		if mesh == null: continue
+		var bb := w*mesh.get_aabb()
+		if not bb.intersects(_box): continue
+		if bb.size.length() > _box.size.length()*1.2:
+			mesh = _crop(mesh,w)
+			if mesh == null: continue
+			w = Transform3D()
+		elif not _box.has_point(bb.get_center()):
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = "Mesh_%d" % n.id
+		mi.mesh = mesh
+		mi.transform = Transform3D(w.basis,w.origin-_shift)
+		if not n.get("cast",false): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+		kept += 1
+	print("XMAS_REGION kept=%d box=%s" % [kept,_box])
+
+# 大网格按三角形裁到区域内（世界坐标烘进顶点）
+func _crop(mesh:ArrayMesh,w:Transform3D) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	var grow := _box.grow(1.5)
+	for si in mesh.get_surface_count():
+		var a := mesh.surface_get_arrays(si)
+		var v:PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var nrm = a[Mesh.ARRAY_NORMAL]
+		var idx:PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var remap := {}
+		var nv := PackedVector3Array(); var nn := PackedVector3Array(); var nuv := PackedVector2Array(); var nc := PackedColorArray()
+		var ncu := PackedFloat32Array()
+		var ni := PackedInt32Array()
+		var uv = a[Mesh.ARRAY_TEX_UV]; var col = a[Mesh.ARRAY_COLOR]; var cu = a[Mesh.ARRAY_CUSTOM0]
+		for t in range(0,idx.size(),3):
+			var inside := false
+			for k in 3:
+				if grow.has_point(w*v[idx[t+k]]): inside = true
+			if not inside: continue
+			for k in 3:
+				var o := idx[t+k]
+				if not remap.has(o):
+					remap[o] = nv.size()
+					nv.append(w*v[o]-_shift)
+					if nrm != null: nn.append((w.basis*nrm[o]).normalized())
+					if uv != null: nuv.append(uv[o])
+					if col != null: nc.append(col[o])
+					if cu != null: ncu.append_array([cu[o*4],cu[o*4+1],cu[o*4+2],cu[o*4+3]])
+				ni.append(remap[o])
+		if ni.is_empty(): continue
+		var b := []; b.resize(Mesh.ARRAY_MAX)
+		b[Mesh.ARRAY_VERTEX] = nv
+		if nrm != null: b[Mesh.ARRAY_NORMAL] = nn
+		if uv != null: b[Mesh.ARRAY_TEX_UV] = nuv
+		if col != null: b[Mesh.ARRAY_COLOR] = nc
+		var fmt := 0
+		if cu != null:
+			b[Mesh.ARRAY_CUSTOM0] = ncu
+			fmt = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		b[Mesh.ARRAY_INDEX] = ni
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,b,[],{},fmt)
+		out.surface_set_material(out.get_surface_count()-1,mesh.surface_get_material(si))
+	return out if out.get_surface_count() > 0 else null
 
 func _own(n:Node,root:Node) -> void:
 	for c in n.get_children():

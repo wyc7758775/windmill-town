@@ -114,6 +114,9 @@ func _ready():
 	Matte.apply.call_deferred(self)
 	nav.setup(town,homes)
 	land.build(town,homes,nav.outdoor_valid)
+	# 暮雪星愿的全屏后期（景深、高度雾、调色、暗角）
+	land.grade=Grade.post(cam,land.METRES_PER_UNIT)
+	land.grade.material_override.set_shader_parameter("bank",.45)
 	$Outdoors.add_child(fairground)
 	buildings=street.build(town)
 	var villages:Array=houses.build(homes)
@@ -1136,6 +1139,8 @@ func _present(dt:float):
 	var carrying:bool=step>=0 and jobs.orders[place][step].type!="take"
 	hero.position=xyz(p,_height(p))
 	hero.rotation.y=yaw
+	# 景深对焦在主角身上（原版第一人称对焦 3 米，这里是跟随视角）
+	if land.grade:land.grade.material_override.set_shader_parameter("focus",cam.global_position.distance_to(hero.global_position+Vector3(0,1,0))*land.METRES_PER_UNIT)
 	gear.position=hero.position
 	gear.rotation.y=yaw
 	kitty.position=gear.to_global(Vector3(0,.385,.83)) if ride=="boat" else xyz(k.pos,_height(k.pos))

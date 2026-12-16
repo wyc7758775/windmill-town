@@ -25,6 +25,12 @@ const ISLANDS := [Vector3(0,-53,3.4),Vector3(24,-60,4.5),Vector3(16,-43,2.7)]
 const MAP_CENTER := Vector2(64,48)
 const RESOLUTION := 12
 # 太阳与暮雪星愿一致：低悬在南面雪山之上，镜头朝北看时正好逆光。
+## 世界单位换算成米：小橘约 2 单位高≈真实 1.25 米的孩子，所以 1 单位 = 0.625 米；
+## 暮雪星愿的资产按 1/0.625 = 1.6 倍导入。
+const METRES_PER_UNIT := .625
+const XMAS_SCALE := 1.6
+var grade: MeshInstance3D
+var _fills: Array[DirectionalLight3D] = []
 ## 只做冬季时跳过只属于其他季节的低多边形点缀
 const WINTER_ONLY := true
 const SUN := Vector3(-.39,.216,-1.)
@@ -86,6 +92,7 @@ func build(town:Dictionary, homes:Array, clear:=Callable()) -> void:
 func set_outdoors(enabled:bool) -> void:
 	visible = enabled
 	_world.environment = _env if enabled else null
+	if grade: grade.visible = enabled
 
 func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	var p: Array = PALETTES.get(season,PALETTES.spring)
@@ -129,20 +136,25 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	_screen.set_shader_parameter("dusk",.75 if night else (.35 if snowing else 0.))
 	_screen.set_shader_parameter("sundown",1. if night else 0.)
 	_screen.set_shader_parameter("lit",1. if night else 0.)
-	_sun.basis = Basis.looking_at(-(MOON if night else SUN).normalized(),Vector3.UP)
-	# 暮雪星愿的夕照：低角度暖金阳光 + 冷蓝天光托底，雪面一暖一冷才有层次。
-	_sun.light_color = Color("9cbbf3" if night else "ffc68f")
-	# 旧版是“暖阳 + 天空半球光”，阳光负责立体和阴影，环境光只托底；
-	# 输出走 ACES 色调映射，高光会柔和收住，不再需要把能量压到 1 以内。
-	_sun.light_energy = (.21+.21*flux) if night else (1.15 if snowing else 1.75)
-	_env.ambient_light_color = Color("718fcb" if night else "a7b2c9")
-	_env.ambient_light_energy = (.20+.12*flux) if night else .5
-	_env.fog_light_color = Color("14213c" if night else "b7a9b4")
-	_env.fog_density = 1. if heavy else (.9 if snowing else (.82 if night else .5))
-	_env.fog_aerial_perspective = 0. if snowing or night else .4
+	# 白天的灯光、雾、色调完全采用暮雪星愿的参数（world/grade.gd）；夜里再压暗转冷。
+	Grade.environment(_env,METRES_PER_UNIT)
+	Grade.sun(_sun)
+	for f in _fills: f.visible = not night
+	if night:
+		_sun.basis = Basis.looking_at(-MOON.normalized(),Vector3.UP)
+		_sun.light_color = Color("9cbbf3")
+		_sun.light_energy = .21+.21*flux
+		_env.ambient_light_color = Color("718fcb")
+		_env.ambient_light_energy = .2+.12*flux
+		_env.fog_light_color = Color("14213c")
+	elif snowing:
+		_sun.light_energy *= .66
+		_env.fog_depth_begin = (6. if heavy else 14.)/METRES_PER_UNIT*.625
+		_env.fog_depth_end = (48. if heavy else 70.)/METRES_PER_UNIT*.625
 	_cloud.set_shader_parameter("dim",.86 if snowing else 1.)
-	_env.fog_depth_begin = 6. if heavy else (14. if snowing else 23.)
-	_env.fog_depth_end = 48. if heavy else (70. if snowing else 92.)
+	if grade:
+		grade.material_override.set_shader_parameter("dusk",.8 if night else (.35 if snowing else 0.))
+		grade.material_override.set_shader_parameter("mist",1.6 if snowing else 1.)
 
 func advance(t:float,dt:float,hero:Vector3,camera:Camera3D) -> void:
 	if not visible:
@@ -298,34 +310,10 @@ func _weather() -> void:
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	_env.sky = sky
 	_env.background_mode = Environment.BG_SKY
-	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	_env.fog_enabled = true
-	_env.fog_sky_affect = 0.
-	# 旧版的线性雾：23 米内通透，往外逐渐融进暖色天光，远山才有空气透视。
-	_env.fog_mode = Environment.FOG_MODE_DEPTH
-	_env.fog_depth_begin = 23.
-	_env.fog_depth_end = 92.
-	_env.fog_depth_curve = 1.
-	# 逆光方向的雾被太阳染成暖金，配合体积雾做出暮雪星愿那种光柱和空气感。
-	_env.fog_sun_scatter = .55
-	_env.volumetric_fog_enabled = true
-	_env.volumetric_fog_density = .012
-	_env.volumetric_fog_albedo = Color("f3dcc8")
-	_env.volumetric_fog_anisotropy = .72
-	_env.volumetric_fog_length = 80.
-	_env.volumetric_fog_sky_affect = 0.
-	_env.fog_aerial_perspective = .35
-	# 轻微提饱和与对比，抵消 Godot 线性输出的灰感。
-	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 1.
-	_env.glow_enabled = true
-	_env.glow_intensity = .55
-	_env.glow_bloom = .04
-	_env.glow_hdr_threshold = 1.2
-	_env.adjustment_enabled = true
-	_env.adjustment_saturation = 1.04
-	_env.adjustment_contrast = 1.05
+	# 灯光、色调映射、辉光、雾都按暮雪星愿原版参数（world/grade.gd）
+	Grade.environment(_env,METRES_PER_UNIT)
+	_fills = Grade.lights(self)
 	_world.environment = _env
 	add_child(_world)
 	_sun.shadow_enabled = true
