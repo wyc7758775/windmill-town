@@ -23,6 +23,9 @@ const INK := 0x321f25
 const SIDES := [-1.0,1.0]
 const TOOLS := [1,2,4,5,6,7]
 const SKIRTS := [0,2,5,6]
+const Rig = preload("res://actors/rig.gd")
+const RIG_PATH := "res://assets/rigs/folk.glb"
+const STRIDE := {"Walk":1.25,"SeniorWalk":.98,"Run":2.3}
 static var _mesh_cache: Dictionary = {}
 static var _paint_cache: Dictionary = {}
 var _id: int
@@ -51,6 +54,9 @@ var _feet: Array[Node3D] = []
 var _sleeves: Array[MeshInstance3D] = []
 var _cuffs: Array[Node3D] = []
 var _wings: Array[Node3D] = []
+var _hands: Array[Node3D] = []
+var _rig
+var _use_rig := false
 var _tool: Node3D
 var _pendant: Node3D
 var _shirt: MeshInstance3D
@@ -212,6 +218,7 @@ func build(index: int) -> void:
 	if is_instance_valid(_hips):
 		return
 	_id = clampi(index,0,8)
+	_use_rig = ResourceLoader.exists(RIG_PATH)
 	_senior = _id in [6,7]
 	_height = [1.0,1.072,.978,1.092,.844,.959,.95,1.026,.856][_id]
 	_width = [.953,1.13,.94,1.064,.915,.922,1.075,1.0,.928][_id]
@@ -226,6 +233,20 @@ func build(index: int) -> void:
 		_limbs(side)
 	if _id == 8:
 		_bat()
+	if _use_rig:
+		# Blender 蒙皮肢体替换分段的脖子、袖子和裤腿，关节节点继续驱动骨骼。
+		var joints := {"Hips":_hips,"Spine":_chest,"Neck":_neck}
+		for j in 2:
+			var n := "R" if j==0 else "L"
+			joints["Arm"+n] = _shoulders[j]
+			joints["Elbow"+n] = _elbows[j]
+			joints["Hand"+n] = _hands[j]
+			joints["Thigh"+n] = _thighs[j]
+			joints["Knee"+n] = _knees[j]
+			joints["Foot"+n] = _feet[j]
+			if _wings.size()==2:
+				joints["Wing"+n] = _wings[j]
+		_rig = Rig.create(RIG_PATH,body,joints)
 	if _id == 4:
 		_pendant = _joint(_chest,Vector3(0,.337,.25),"BrassStar")
 		_ell(_pendant,GOLD,Vector3.ZERO,Vector3(.041,.041,.018))
@@ -264,7 +285,8 @@ func _face() -> void:
 func _clothes() -> void:
 	var coat := _joint(_chest,Vector3.ZERO,"Clothes")
 	coat.scale.x = _width
-	_section(coat,"neck",SKIN[_id],[[.52,.128],[.59,.096],[.658,.085],[.74,.12],[.811,.083]],.94)
+	if not _use_rig:
+		_section(coat,"neck",SKIN[_id],[[.52,.128],[.59,.096],[.658,.085],[.74,.12],[.811,.083]],.94)
 	_shirt = _section(coat,"shirt",IVORY,[[-.075,.209],[-.069,.241],[.038,.235],[.166,.216],[.254,.22],[.392,.248],[.488,.243],[.534,.206],[.562,.144],[.574,.092],[.579,.001]],.808)
 	_hem = _section(coat,"skirt",IVORY,[[-.28,.33],[-.276,.34],[-.158,.299],[.019,.233]],.88)
 	if _shop<0:
@@ -292,8 +314,11 @@ func _limbs(side: float) -> void:
 	var hand := _joint(elbow,Vector3(0,-.325,0),"Hand"+suffix)
 	_shoulders.append(arm)
 	_elbows.append(elbow)
-	_sleeves.append(_section(arm,"sleeve",IVORY,[[-.33,.072],[-.304,.079],[-.23,.078],[-.091,.092],[0,.092],[.043,.08],[.076,.045],[.083,0]]))
-	_sleeves.append(_section(elbow,"fore",IVORY,[[-.301,.057],[-.293,.066],[-.244,.071],[-.122,.078],[-.055,.075],[0,.078],[.052,.069],[.071,0]]))
+	_hands.append(hand)
+	if not _use_rig:
+		_sleeves.append(_section(arm,"sleeve",IVORY,[[-.33,.072],[-.304,.079],[-.23,.078],[-.091,.092],[0,.092],[.043,.08],[.076,.045],[.083,0]]))
+	if not _use_rig:
+		_sleeves.append(_section(elbow,"fore",IVORY,[[-.301,.057],[-.293,.066],[-.244,.071],[-.122,.078],[-.055,.075],[0,.078],[.052,.069],[.071,0]]))
 	_cuffs.append(_section(elbow,"cuff",IVORY,[[-.299,.06],[-.289,.07],[-.249,.073],[-.245,.066]]))
 	_ell(hand,SKIN[_id],Vector3(0,-.011,0),Vector3(.058,.092,.065))
 	_ell(hand,SKIN[_id],Vector3(-side*.042,-.011,.046),Vector3(.032,.049,.027))
@@ -318,8 +343,10 @@ func _limbs(side: float) -> void:
 	_thighs.append(hip)
 	_knees.append(knee)
 	_feet.append(foot)
-	_section(hip,"thigh",PANTS[_id],[[-.43,0],[-.401,.076],[-.375,.082],[-.302,.086],[-.21,.103],[-.089,.114],[0,.106],[.05,.084]])
-	_section(knee,"calf",PANTS[_id],[[-.356,.061],[-.33,.082],[-.288,.083],[-.251,.078],[-.12,.09],[-.057,.083],[0,.083],[.065,.055],[.071,0]])
+	if not _use_rig:
+		_section(hip,"thigh",PANTS[_id],[[-.43,0],[-.401,.076],[-.375,.082],[-.302,.086],[-.21,.103],[-.089,.114],[0,.106],[.05,.084]])
+	if not _use_rig:
+		_section(knee,"calf",PANTS[_id],[[-.356,.061],[-.33,.082],[-.288,.083],[-.251,.078],[-.12,.09],[-.057,.083],[0,.083],[.065,.055],[.071,0]])
 	_ell(foot,BOOTS[_id],Vector3(0,.012,.044),Vector3(.098,.082,.164))
 	_ell(foot,0x2b2129,Vector3(0,-.054,.044),Vector3(.101,.037,.17))
 	for j in 2:
@@ -386,6 +413,11 @@ func dress(season: String, snowfall: String, night: bool) -> void:
 		var sleeve := _sleeves[j]
 		sleeve.material_override = _paint(SKIN[_id]) if k==1 and j%2 else cloth
 		sleeve.scale = Vector3(width,1,width)
+	if _rig:
+		_rig.paint("Skin",_paint(SKIN[_id]))
+		_rig.paint("Sleeve",cloth)
+		_rig.paint("Fore",_paint(SKIN[_id]) if k==1 else cloth)
+		_rig.paint("Pants",_paint(PANTS[_id]))
 	for c in _cuffs:
 		c.position.y = .229 if k==1 else 0.0
 		c.scale = Vector3(width,1,width)
@@ -436,7 +468,23 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 	_run += (smoothstep(2.3,3.1,speed)-_run)*(1-exp(-dt*5))
 	var breath := sin(u*(1.77 if _senior else 2.21))
 	var stride := (.91 if _senior else 1.038)+.32*clampf(speed/1.73,0,1)+.5*_run
+	if _rig:
+		stride = lerpf(STRIDE["SeniorWalk" if _senior else "Walk"],STRIDE.Run,_run)
 	_phase = fposmod(_phase+speed*dt/(_height*stride),1.0)
+	# Blender 动作片段：走/跑按步幅相位采样，暮暮按扇翼节奏悬浮。
+	var gait := {}
+	if _rig:
+		if _id==8:
+			_phase = fposmod(_phase+dt*(.62 if airborne else .42),1.0)
+			gait = _rig.sample("Hover",_phase)
+		elif _pace>.001:
+			var cycle:Dictionary = _rig.sample("SeniorWalk" if _senior else "Walk",_phase)
+			if _run>.001:
+				cycle = Rig.mix(cycle,_rig.sample("Run",_phase),_run)
+			gait = Rig.mix({},cycle,_pace)
+	# 有动作片段时，程序化公式只保留职业动作，步态部分交给片段。
+	var gp := 0.0 if _rig else _pace
+	var gr := 0.0 if _rig else _run
 	_pace += (smoothstep(.04,.49,speed)-_pace)*(1-exp(-dt*12))
 	_chat += ((1.0 if talking else 0.0)-_chat)*(1-exp(-dt*6))
 	_age = 0.0 if speed>.04 else _age+dt
@@ -444,8 +492,10 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 	var settled := _id==4 and activity.contains("长椅歇脚")
 	_sit = move_toward(_sit,1. if settled else 0.,dt*(.63 if settled else 2.8))
 	var sit := smoothstep(.46,1.,_sit)
-	var step := sin(_phase*TAU)*_pace
-	var sway := cos(_phase*TAU)*_pace
+	var step := sin(_phase*TAU)*gp
+	var sway := cos(_phase*TAU)*gp
+	var hem_step := sin(_phase*TAU)*_pace
+	var hem_sway := cos(_phase*TAU)*_pace
 	var still := 1-_pace
 	var lift := _pulse(_show_time,3.12) if _id==4 else 0.0
 	var work := still*_pulse(fposmod(_age+_id*.39,5.8+.21*_id),3.05)*(1-.74*_chat)*(1-lift)
@@ -461,15 +511,20 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 	var nod := _chat*.047*sin(t*5.7)
 	var stoop := .087 if _senior else (.067 if _id==4 else 0.0)
 	var shiver := _winter*still*.006*sin(t*16)
-	_hips.position = Vector3(.037*sway+.016*still*sin(u),-.045*_pace+.038*cos(_phase*TAU*2)*_pace-(.014 if _senior else 0.0),0)
+	_hips.position = Vector3(.037*sway+.016*still*sin(u),-.045*gp+.038*cos(_phase*TAU*2)*gp-(.014 if _senior else 0.0),0)
 	if _id==4:
 		# The navigation target lies in front of the bench, and its plank is
 		# at y=.578. Step back under the awning, then settle onto the seat.
 		_hips.position.z = -1.98*smoothstep(.19,.92,_sit)
 		_hips.position.y -= .044*sit
 	# 跑步：骨盆随腾空期上下起伏更大。
-	_hips.position.y += .05*_run*absf(sin(_phase*TAU))
-	if _id==8:
+	_hips.position.y += .05*gr*absf(sin(_phase*TAU))
+	if _rig:
+		_hips.position += gait.get("hips",Vector3.ZERO)
+		_hips.quaternion = gait.get("rot",{}).get("Hips",Quaternion.IDENTITY)
+		for j in _wings.size():
+			_wings[j].quaternion = gait.get("rot",{}).get("Wing"+("R" if j==0 else "L"),Quaternion.IDENTITY)
+	if _id==8 and not _rig:
 		# 蝙蝠式扇翼：慢而有力的下扇把身体托高，上收时身体微沉。
 		var flap := 3.4 if airborne else 2.2
 		var beat := sin(t*flap*TAU*.5)
@@ -479,9 +534,11 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 			_wings[j].rotation.y = SIDES[j]*(.38+.62*(beat*.5+.5))
 			_wings[j].rotation.x = -.18*beat
 	_chest.position.y = .832+.008*breath
-	_chest.rotation = Vector3(.045*_pace+.2*_run+(.16 if _id==8 else 0.)+bend+stoop+.03*_winter-.054*sky,-.108*step+.022*still*sin(u),.026*sway+.041*greet+shiver)
-	_neck.rotation = Vector3((.14 if _id==8 else 0.)-.69*stoop-.043*_chat+.018*sin(u*1.23)+nod+.162*work-.29*sky+.167*lift,.079*step+.091*sin(u*.84)-.174*work-.226*lift,-.022*sway-.046*greet+.03*sin(u*1.19)+shiver)
-	_hem.rotation = Vector3(-.059*_pace-.5*bend,.117*step,-.033*sway)
+	_chest.rotation = Vector3(.045*gp+.2*gr+(.16 if _id==8 and not _rig else 0.)+bend+stoop+.03*_winter-.054*sky,-.108*step+.022*still*sin(u),.026*sway+.041*greet+shiver)
+	Rig.apply(_chest,gait,"Spine")
+	_neck.rotation = Vector3((.14 if _id==8 and not _rig else 0.)-.69*stoop-.043*_chat+.018*sin(u*1.23)+nod+.162*work-.29*sky+.167*lift,.079*step+.091*sin(u*.84)-.174*work-.226*lift,-.022*sway-.046*greet+.03*sin(u*1.19)+shiver)
+	Rig.apply(_neck,gait,"Neck")
+	_hem.rotation = Vector3(-.059*_pace-.5*bend,.117*hem_step,-.033*hem_sway)
 	_hem.scale.z = .87+.149*_pace
 	_mouth.scale.y = 1+.42*greet+_chat*1.65*absf(sin(12.6*t))
 	var blink := maxf(0,1-absf(fposmod(u+.52,3.2+.147*_id)-.138)*10)
@@ -492,13 +549,23 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 	for j in 2:
 		_eyes[j].scale.y = _eyes[j].scale.x*(1-.92*blink)
 		_pupils[j].position.x = .07*sin(.93*u)-.19*_neck.rotation.y
-		_leg(j,stride)
+		var n := "R" if j==0 else "L"
+		if _rig:
+			_thighs[j].rotation = Vector3.ZERO
+			_knees[j].rotation = Vector3.ZERO
+			_feet[j].rotation = Vector3.ZERO
+			_hands[j].quaternion = gait.get("rot",{}).get("Hand"+n,Quaternion.IDENTITY)
+		else:
+			_leg(j,stride)
 		if sit>0:
 			_thighs[j].rotation.x = lerpf(_thighs[j].rotation.x,-1.51,sit)
 			_knees[j].rotation.x = lerpf(_knees[j].rotation.x,1.612+.113*sin(u*2.+j),sit)
 			_feet[j].rotation.x = lerpf(_feet[j].rotation.x,.154,sit)
+		Rig.apply(_thighs[j],gait,"Thigh"+n)
+		Rig.apply(_knees[j],gait,"Knee"+n)
+		Rig.apply(_feet[j],gait,"Foot"+n)
 		var side: float = SIDES[j]
-		var swing := side*_pace*sin(_phase*TAU-.25)*(1+.7*_run)
+		var swing := side*gp*sin(_phase*TAU-.25)*(1+.7*gr)
 		var salute := greet if j else 0.0
 		var carry := j==0 and is_instance_valid(_tool)
 		var extend := .15*work
@@ -522,12 +589,14 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 		if j==1:
 			upper -= .51*reach+.22*stamp+.43*absf(tap)
 		_shoulders[j].rotation = Vector3(upper-.15*salute-.317*reach,.286+.27*sight if carry else -.44*reach+tap, side*(.176+.022*breath+1.174*salute+.061*work-.19*reach))
-		var fore := -1.186-.303*work-.081*breath if carry else -.237-.13*_pace-1.15*_run-.03*breath-.712*reach-.32*salute
+		Rig.apply(_shoulders[j],gait,"Arm"+n)
+		var fore := -1.186-.303*work-.081*breath if carry else -.237-.13*gp-1.15*gr-.03*breath-.712*reach-.32*salute
 		if carry:
 			fore -= .451*sight
 		else:
 			fore += .093*polishing*sin(t*8.1)
 		_elbows[j].rotation = Vector3(fore,0,side*(salute*(1.073+.26*sin(t*10))-.46*reach))
+		Rig.apply(_elbows[j],gait,"Elbow"+n)
 		if carry:
 			_tool.basis = (_chest.basis*_shoulders[j].basis*_elbows[j].basis).inverse()
 			if _id==3:
@@ -540,6 +609,8 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 				_tool.rotate_z(-.29+.19*work*sin(3.71*u))
 			elif _id==7:
 				_tool.rotate_x(-.22*work)
+	if _rig:
+		_rig.sync()
 	if _pendant:
 		var target := _chest.to_local(_tool.to_global(Vector3(0,.29,.04))) if is_inside_tree() else Vector3(-.3,.39,.4)
 		_pendant.position = Vector3(0,.337,.25).lerp(target,lift)

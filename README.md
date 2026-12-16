@@ -50,6 +50,14 @@
 
 居民日程与冬季路线在 [residents.json](assets/residents.json)，住处和家庭成员在 [homes.json](assets/homes.json)。
 
+## 角色模型与动作（Blender / Cascadeur）
+
+- `tools/blender/build_rigs.py` 在 Blender 中生成居民与小橘的骨骼、连续蒙皮的脖子/手臂/腿，以及 Walk、SeniorWalk、Run、Hover 动作，导出到 `assets/rigs/*.glb`：
+  `/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/blender/build_rigs.py`
+- 游戏里走/跑/悬浮播放这些片段，职业动作（盖章、端茶、挥手等）由代码叠加在上面，驱动逻辑见 `actors/rig.gd`。
+- 用 Cascadeur 精修动作见 `tools/cascadeur/README.md`。
+- 校验：`Godot --headless --path . --script $PWD/tools/verify_rigs.gd`（片段换算）和 `tools/verify_rig_runtime.gd`（逐帧骨骼同步）。
+
 ## 三个本地存档
 
 在「设置 → 存档管理」切换存档。切换前会先保存当前进度，空位从第一天开始。正常关闭游戏窗口会保存，重新打开时继续上次的存档。选择「开启新的一天」会保留积分、胸针和钓鱼纪录，重置当天委托、背包和未取饮品。

@@ -2,6 +2,10 @@ extends Node3D
 # Motion is solved in local metres. A planted foot follows the ground
 # backwards at the same speed as the pelvis moves forward.
 const Forms = preload("res://actors/folk.gd")
+const Rig = preload("res://actors/rig.gd")
+const RIG_PATH := "res://assets/rigs/orange.glb"
+var rig
+var use_rig := false
 const SKIN := 0xffcaa3
 var phase := 0.0
 var feet: Array[Node3D] = []
@@ -51,6 +55,7 @@ func _oval(p:Node3D,c:int,at:Vector3,r:Vector3) -> MeshInstance3D:
 	return Forms._ell(p,c,at,r)
 
 func _ready():
+	use_rig=ResourceLoader.exists(RIG_PATH)
 	cloth.vertex_color_use_as_albedo=true
 	cloth.vertex_color_is_srgb=true
 	cloth.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -87,8 +92,8 @@ func _ready():
 		shoulders.append(a)
 		forearms.append(b)
 		hands.append(h)
-		sleeves.append(Forms._section(a,"blouse_sleeve",0xfffcf1,[[-.34,.04],[-.305,.075],[-.12,.09],[0,.093],[.071,.055],[.082,.006]]))
-		sleeves.append(Forms._section(b,"blouse_cuff",0xfffcf1,[[-.266,.054],[-.258,.063],[-.23,.059],[-.222,.063],[-.103,.074],[.01,.074],[.053,.043]]))
+		if not use_rig: sleeves.append(Forms._section(a,"blouse_sleeve",0xfffcf1,[[-.34,.04],[-.305,.075],[-.12,.09],[0,.093],[.071,.055],[.082,.006]]))
+		if not use_rig: sleeves.append(Forms._section(b,"blouse_cuff",0xfffcf1,[[-.266,.054],[-.258,.063],[-.23,.059],[-.222,.063],[-.103,.074],[.01,.074],[.053,.043]]))
 		_oval(h,SKIN,Vector3(0,-.008,0),Vector3(.047,.078,.059))
 		_oval(h,SKIN,Vector3(-.034*s,-.013,.04),Vector3(.022,.042,.021))
 		for f in 4:
@@ -99,14 +104,26 @@ func _ready():
 		thighs.append(thigh)
 		knees.append(knee)
 		feet.append(shoe)
-		Forms._section(thigh,"shorts_leg",SKIN,[[-.403,.05],[-.37,.072],[-.25,.08],[-.04,.09],[.021,.075]])
-		Forms._section(knee,"calf",SKIN,[[-.178,.068],[-.1,.074],[0,.071],[.045,.045]])
+		if not use_rig: Forms._section(thigh,"shorts_leg",SKIN,[[-.403,.05],[-.37,.072],[-.25,.08],[-.04,.09],[.021,.075]])
+		if not use_rig: Forms._section(knee,"calf",SKIN,[[-.178,.068],[-.1,.074],[0,.071],[.045,.045]])
 		Forms._section(knee,"sock",0xfffaf0,[[-.385,.058],[-.265,.065],[-.15,.074],[-.135,.079],[-.127,.073],[-.125,.055]])
 		_oval(shoe,0xb52029,Vector3(0,-.015,.041),Vector3(.094,.071,.15))
 		_oval(shoe,0x832131,Vector3(0,-.063,.04),Vector3(.097,.028,.15))
 		_oval(shoe,0xfff9f3,Vector3(0,.031,.033),Vector3(.073,.034,.081))
 		_oval(shoe,0xcd2032,Vector3(0,.051,.072),Vector3(.08,.015,.025))
 		_oval(shoe,0xf4bf57,Vector3(s*.078,.033,.071),Vector3(.013,.016,.016))
+	if use_rig:
+		# Blender 蒙皮手臂、腿和脖子，关节节点继续驱动骨骼。
+		var joints:={"Hips":body,"Spine":spine,"Neck":neck}
+		for i in 2:
+			var n:="R" if i==0 else "L"
+			joints["Arm"+n]=shoulders[i]
+			joints["Elbow"+n]=forearms[i]
+			joints["Hand"+n]=hands[i]
+			joints["Thigh"+n]=thighs[i]
+			joints["Knee"+n]=knees[i]
+			joints["Foot"+n]=feet[i]
+		rig=Rig.create(RIG_PATH,self,joints)
 	dress("spring","light",false)
 
 func dress(season:String,snow:String,night:bool):
@@ -117,6 +134,12 @@ func dress(season:String,snow:String,night:bool):
 		s.material_override=Forms._paint(0xe94b43 if winter.visible else (0xc4784f if vest.visible else 0xfff8f3))
 		s.scale.x=1.18 if winter.visible else 1.
 		s.scale.z=s.scale.x
+	if rig:
+		var sleeve:=Forms._paint(0xe94b43 if winter.visible else (0xc4784f if vest.visible else 0xfff8f3))
+		rig.paint("Sleeve",sleeve)
+		rig.paint("Fore",sleeve)
+		rig.paint("Leg",Forms._paint(SKIN))
+		rig.paint("Skin",Forms._paint(SKIN))
 
 func wave():
 	greeting=2.1
@@ -135,7 +158,20 @@ func pose(t:float,dt:float,speed:float,mode:String,kitty:Vector3,pet:float,work:
 	idle=0. if moving or talking or work>0 or not walking else idle+dt
 	greeting=maxf(0.,greeting-dt) if not moving else 0.
 	var length:=1.49+.68*sprint
+	if rig:length=lerpf(1.25,2.3,sprint)
 	phase=fposmod(phase+TAU*dt*(minf(speed/length,2.45) if walking else (1.15 if mode=="ski" else .69)),TAU)
+	# 走路/跑步改用 Blender 动作片段；下面的程序化公式暂时把步态权重置零，只保留表情、挥手、搬运等动作层。
+	var wr:=weight
+	var sr:=sprint
+	var gait_on:=rig!=null and walking
+	var gait:={}
+	var cycle:={}
+	if gait_on:
+		cycle=rig.sample("Walk",phase/TAU)
+		if sprint>.001:cycle=Rig.mix(cycle,rig.sample("Run",phase/TAU),sprint)
+		gait=Rig.mix({},cycle,weight)
+		weight=0.
+		sprint=0.
 	var swing:=sin(phase)*weight
 	var balance:=cos(phase-.19)*weight
 	var bob:=cos(2.*phase-.16)*weight
@@ -153,14 +189,19 @@ func pose(t:float,dt:float,speed:float,mode:String,kitty:Vector3,pet:float,work:
 		y={"boat":-.32,"ski":-.024,"board":.069,"skate":.034}.get(mode,0.)
 		sway=.068*sin(phase) if mode=="skate" else 0.
 	body.position=Vector3(sway,y,-.12 if rowing else 0.)
+	if rig:
+		body.position+=gait.get("hips",Vector3.ZERO)
+		body.quaternion=gait.get("rot",{}).get("Hips",Quaternion.IDENTITY)
 	var bend:=.051*weight+.11*sprint+.176*peek+.097*carry+.062*start_lean
 	if not walking: bend=.106+.09*sin(phase) if rowing else .2
 	spine.position.y=.856+.006*breath+.018*stretch
 	spine.rotation=Vector3(bend,-.102*swing+.15*lean+peek*gaze*.22+(.65 if mode=="board" else 0.),-.037*balance-.068*lean-.031*rest*sin(t*1.12))
+	Rig.apply(spine,gait,"Spine")
 	neck.rotation=Vector3(.024*sin(2.*phase-.73)*weight-.54*bend+.31*peek+.016*breath+.041*sin(t*4.3)*float(talking),.074*sin(phase-.21)*weight+.72*gaze*peek+.17*lean+.068*sin(t*1.3)*rest-.51*float(mode=="board"),-.032*swing+.049*lean-.107*wave_value+.024*sin(t*1.5))
-	cap.rotation.x=-.082+.014*weight*sin(2.*phase-.86)
-	skirt.rotation=Vector3(-.85 if rowing else -.127*weight-.073*sprint,.087*sin(phase-.42)*weight,.026*balance)
-	skirt.scale.z=1.+.11*weight+.093*sprint
+	Rig.apply(neck,gait,"Neck")
+	cap.rotation.x=-.082+.014*wr*sin(2.*phase-.86)
+	skirt.rotation=Vector3(-.85 if rowing else -.127*wr-.073*sr,.087*sin(phase-.42)*wr,.026*cos(phase-.19)*wr)
+	skirt.scale.z=1.+.11*wr+.093*sr
 	for eye in eyes:
 		eye.scale.y=1.-.936*maxf(stretch,pow(maxf(0.,cos(t*1.52+sin(t*.89))),230.))
 	for i in 2:
@@ -180,7 +221,20 @@ func pose(t:float,dt:float,speed:float,mode:String,kitty:Vector3,pet:float,work:
 		shoulders[i].rotation=Vector3(lerpf(upper,-.74,wave_hand),0,s*lerpf(spread,1.16,wave_hand)+s*1.76*stretch)
 		forearms[i].rotation=Vector3(lerpf(fold,-1.75,wave_hand),0,wave_hand*(.32+.34*sin(t*11.)))
 		hands[i].rotation.x=sin(phase-.4)*.088*weight
+		var n:="R" if i==0 else "L"
+		Rig.apply(shoulders[i],gait,"Arm"+n)
+		Rig.apply(forearms[i],gait,"Elbow"+n)
+		Rig.apply(hands[i],gait,"Hand"+n)
 		_leg(i,s,mode,speed,length)
+		if gait_on:
+			# 站姿 IK 与片段腿部姿态按行走权重过渡
+			var legs:Dictionary=cycle.get("rot",{})
+			for pair in [[thighs[i],"Thigh"],[knees[i],"Knee"],[feet[i],"Foot"]]:
+				var node:Node3D=pair[0]
+				node.quaternion=node.quaternion.slerp(legs.get(pair[1]+n,Quaternion.IDENTITY),wr)
+	weight=wr
+	sprint=sr
+	if rig:rig.sync()
 
 func _leg(i:int,s:float,mode:String,speed:float,length:float):
 	var u:=fposmod(phase/TAU+.5*(1-i)+.5,1.)-.5
