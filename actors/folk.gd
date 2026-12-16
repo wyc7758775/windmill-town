@@ -33,6 +33,7 @@ var _night: bool
 var _senior: bool
 var _style := -1
 var _pace := 0.0
+var _run := 0.0
 var _phase := 0.0
 var _age := 0.0
 var _chat := 0.0
@@ -399,7 +400,7 @@ static func _pulse(t: float, length: float) -> float:
 # travelled. In recovery the foot arcs forward and the knee bends.
 func _leg(j: int, stride: float) -> void:
 	var f := fposmod(_phase+(.5 if j else 0.0)+.5,1.0)-.5
-	var support := .265
+	var support := lerpf(.265,.16,_run)
 	var u := clampf((fposmod(f,1.0)-support)/(1.0-2*support),0,1)
 	var stance := absf(f)<=support
 	var z := -f*stride if stance else stride*support*(2*smoothstep(0,1,u)-1)-.052*sin(TAU*u)
@@ -408,7 +409,7 @@ func _leg(j: int, stride: float) -> void:
 	pitch *= _pace
 	var rise := maxf(0,pitch)*.137+maxf(0,-pitch)*.079
 	if not stance:
-		rise += .099*pow(sin(PI*u),1.35)*_pace
+		rise += (.099+.17*_run)*pow(sin(PI*u),1.35)*_pace
 	var drop := .738+_hips.position.y-rise
 	if _id==8:
 		drop = .692
@@ -419,11 +420,22 @@ func _leg(j: int, stride: float) -> void:
 	_thighs[j].rotation = Vector3(hip,0,atan2(lateral,drop))
 	_knees[j].rotation.x = bend
 	_feet[j].rotation = Vector3(pitch-hip-bend+(.24 if _id==8 else 0.0),.056*SIDES[j],-_thighs[j].rotation.z)
+	if _id==8:
+		# 悬空时双腿自然下垂、脚尖朝下，随身体起伏轻微摆动，不做踏步。
+		var sway := .06*sin(_show_time*1.7+j*1.3)
+		_thighs[j].rotation = Vector3(-.1+sway,0,SIDES[j]*.04)
+		_knees[j].rotation.x = .2-sway*.6
+		_feet[j].rotation = Vector3(.62,.05*SIDES[j],0)
 
 func pose(t: float, dt: float, speed: float, activity: String, talking: bool) -> void:
 	var u := t + _id*1.27
+	# 暮暮在空中悬停：传入的速度只代表“正在飞”，不能驱动踏步，否则双腿会原地狂蹬。
+	var airborne := _id==8 and speed>.1
+	if _id==8:
+		speed = 0.0
+	_run += (smoothstep(2.3,3.1,speed)-_run)*(1-exp(-dt*5))
 	var breath := sin(u*(1.77 if _senior else 2.21))
-	var stride := (.91 if _senior else 1.038)+.32*clampf(speed/1.73,0,1)
+	var stride := (.91 if _senior else 1.038)+.32*clampf(speed/1.73,0,1)+.5*_run
 	_phase = fposmod(_phase+speed*dt/(_height*stride),1.0)
 	_pace += (smoothstep(.04,.49,speed)-_pace)*(1-exp(-dt*12))
 	_chat += ((1.0 if talking else 0.0)-_chat)*(1-exp(-dt*6))
@@ -455,15 +467,20 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 		# at y=.578. Step back under the awning, then settle onto the seat.
 		_hips.position.z = -1.98*smoothstep(.19,.92,_sit)
 		_hips.position.y -= .044*sit
+	# 跑步：骨盆随腾空期上下起伏更大。
+	_hips.position.y += .05*_run*absf(sin(_phase*TAU))
 	if _id==8:
-		_hips.position.y += .202+.063*sin(u*2.54)
+		# 蝙蝠式扇翼：慢而有力的下扇把身体托高，上收时身体微沉。
+		var flap := 3.4 if airborne else 2.2
+		var beat := sin(t*flap*TAU*.5)
+		_hips.position.y += .34+.09*beat+.02*sin(u*.7)
+		_hips.position.x += .03*sin(u*.45)
 		for j in 2:
-			# 暮暮的翅膀频率随飞行速度提高，停在约见点后恢复慢拍。
-			var flap_speed:=10.8 if speed>.1 else 4.6
-			_wings[j].rotation.y = SIDES[j]*(.46+.49*sin(t*flap_speed))
+			_wings[j].rotation.y = SIDES[j]*(.38+.62*(beat*.5+.5))
+			_wings[j].rotation.x = -.18*beat
 	_chest.position.y = .832+.008*breath
-	_chest.rotation = Vector3(.045*_pace+bend+stoop+.03*_winter-.054*sky,-.108*step+.022*still*sin(u),.026*sway+.041*greet+shiver)
-	_neck.rotation = Vector3(-.69*stoop-.043*_chat+.018*sin(u*1.23)+nod+.162*work-.29*sky+.167*lift,.079*step+.091*sin(u*.84)-.174*work-.226*lift,-.022*sway-.046*greet+.03*sin(u*1.19)+shiver)
+	_chest.rotation = Vector3(.045*_pace+.2*_run+(.16 if _id==8 else 0.)+bend+stoop+.03*_winter-.054*sky,-.108*step+.022*still*sin(u),.026*sway+.041*greet+shiver)
+	_neck.rotation = Vector3((.14 if _id==8 else 0.)-.69*stoop-.043*_chat+.018*sin(u*1.23)+nod+.162*work-.29*sky+.167*lift,.079*step+.091*sin(u*.84)-.174*work-.226*lift,-.022*sway-.046*greet+.03*sin(u*1.19)+shiver)
 	_hem.rotation = Vector3(-.059*_pace-.5*bend,.117*step,-.033*sway)
 	_hem.scale.z = .87+.149*_pace
 	_mouth.scale.y = 1+.42*greet+_chat*1.65*absf(sin(12.6*t))
@@ -481,7 +498,7 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 			_knees[j].rotation.x = lerpf(_knees[j].rotation.x,1.612+.113*sin(u*2.+j),sit)
 			_feet[j].rotation.x = lerpf(_feet[j].rotation.x,.154,sit)
 		var side: float = SIDES[j]
-		var swing := side*_pace*sin(_phase*TAU-.25)
+		var swing := side*_pace*sin(_phase*TAU-.25)*(1+.7*_run)
 		var salute := greet if j else 0.0
 		var carry := j==0 and is_instance_valid(_tool)
 		var extend := .15*work
@@ -505,7 +522,7 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 		if j==1:
 			upper -= .51*reach+.22*stamp+.43*absf(tap)
 		_shoulders[j].rotation = Vector3(upper-.15*salute-.317*reach,.286+.27*sight if carry else -.44*reach+tap, side*(.176+.022*breath+1.174*salute+.061*work-.19*reach))
-		var fore := -1.186-.303*work-.081*breath if carry else -.237-.13*_pace-.03*breath-.712*reach-.32*salute
+		var fore := -1.186-.303*work-.081*breath if carry else -.237-.13*_pace-1.15*_run-.03*breath-.712*reach-.32*salute
 		if carry:
 			fore -= .451*sight
 		else:

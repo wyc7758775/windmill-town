@@ -370,6 +370,19 @@ func _walk(r: Dictionary, i: int, dt: float, hero: Vector2, snow: bool) -> void:
 		# 走快的那位会等老伴跟上，绕开障碍的那位继续走。
 		if pos.distance_to(mate.pos) > 1.9 and pos.distance_to(r.door)+0.25 < Vector2(mate.pos).distance_to(mate.door):
 			pace *= 0.36
+	# 年轻居民路远时小跑赶路，快到时放慢成步行；老人始终步行。
+	if i < 6 and not (r.phase == "return" and int(r.partner) >= 0):
+		var left := pos.distance_to(next)
+		for k in range(1,path.size()):
+			left += path[k-1].distance_to(path[k])
+		if left > 18.0:
+			r["running"] = true
+		elif left < 6.0:
+			r["running"] = false
+		if r.get("running",false):
+			pace *= 2.15
+	else:
+		r["running"] = false
 	if path.size() == 1:
 		pace = minf(pace, sqrt(7.0*pos.distance_to(next)))
 	r.speed = move_toward(float(r.speed),pace,dt*4.6)

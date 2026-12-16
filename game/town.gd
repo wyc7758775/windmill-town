@@ -706,8 +706,31 @@ func _music():
 	_save()
 
 func _settings():
-	var opts:Array=[["跟随日历",_weather.bind("","heavy")],["小镇日历",_calendar],["居民手册",_roster],["春 · 花开",_weather.bind("spring")],["夏 · 绿荫",_weather.bind("summer")],["秋 · 金叶",_weather.bind("autumn")],["冬 · 小雪",_weather.bind("winter")],["冬 · 大雪",_weather.bind("winter","heavy")],["白昼",_set_time.bind("day")],["夜色",_set_time.bind("night")],["自然昼夜",_set_time.bind("auto")],["关闭音乐" if music else "开启音乐",_music],["存档管理",_slots],["操作说明",_help],["开启新的一天",_confirm_day]]
-	hud.panel("季节与天气",Timeline.today(day)+"　·　"+("跟随日历" if season_override.is_empty() else "手动季节")+"　·　存档 %d"%save_slot,opts,3)
+	var manual:=not season_override.is_empty()
+	var is_season:=func(v:String,k:String)->bool:return season_override==v and (v!="winter" or snow==k)
+	var sections:Array=[
+		{title="季节与天气",hint="手动季节不会改变日历日期",columns=3,items=[
+			["跟随日历",_stay(_weather.bind("","heavy")),not manual],
+			["春 · 花开",_stay(_weather.bind("spring")),is_season.call("spring","light")],
+			["夏 · 绿荫",_stay(_weather.bind("summer")),is_season.call("summer","light")],
+			["秋 · 金叶",_stay(_weather.bind("autumn")),is_season.call("autumn","light")],
+			["冬 · 小雪",_stay(_weather.bind("winter")),is_season.call("winter","light")],
+			["冬 · 大雪",_stay(_weather.bind("winter","heavy")),is_season.call("winter","heavy")]]},
+		{title="时间与光照",hint="自然昼夜跟随时钟",columns=3,items=[
+			["自然昼夜",_stay(_set_time.bind("auto")),light=="auto"],
+			["白昼",_stay(_set_time.bind("day")),light=="day"],
+			["夜色",_stay(_set_time.bind("night")),light=="night"]]},
+		{title="声音",columns=3,items=[
+			["音乐 · 开",_stay(_music if not music else Callable()),music],
+			["音乐 · 关",_stay(_music if music else Callable()),not music]]},
+		{title="小镇",hint="日历、居民与存档",columns=3,items=[
+			["小镇日历",_calendar],["居民手册",_roster],["存档管理",_slots]]}]
+	hud.settings("设置",Timeline.today(day)+" · "+("手动季节" if manual else "跟随日历")+" · 存档 %d"%save_slot,sections,[["操作说明",_help],["开启新的一天",_confirm_day]])
+
+func _stay(action:Callable)->Callable:
+	return func():
+		if action.is_valid():action.call()
+		_settings()
 
 func _slots():
 	var opts:Array=[]

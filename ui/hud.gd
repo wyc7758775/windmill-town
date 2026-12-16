@@ -271,6 +271,112 @@ func choose(i:int) -> void:
 func panel(title:String,body:String,buttons:Array,columns:int=1) -> void:
 	_present(title,body,buttons,clampi(columns,1,5),false)
 
+# sections: [{title, hint, columns, items:[[文字, Callable, 是否当前]]}]，footer 同 items。
+func settings(title:String,summary:String,sections:Array,footer:Array) -> void:
+	close()
+	_reset_stick()
+	_stick_bg.hide()
+	_sprint.hide()
+	_action.hide()
+	_toast.hide()
+	_choices=[]
+	var shade := ColorRect.new()
+	_modal=shade
+	_ui.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.color=Color("271b1566")
+	shade.mouse_filter=Control.MOUSE_FILTER_STOP
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel",_skin(PAPER,EDGE,26,2,14,24))
+	var w := 820
+	var h := 640
+	_place(frame,shade,-w*0.5,-h*0.5,w,h,0.5,0.5)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation",12)
+	frame.add_child(stack)
+	# 标题栏：大标题 + 状态胶囊 + 关闭
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation",12)
+	stack.add_child(head)
+	var name_label := Label.new()
+	_type(name_label,26,INK)
+	name_label.text=title
+	head.add_child(name_label)
+	var state := Label.new()
+	_type(state,15,DEEP)
+	state.text=summary
+	state.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	state.add_theme_stylebox_override("normal",_skin(Color("e3f0e4"),Color("9cc3a8"),14,1,0,12))
+	head.add_child(state)
+	head.add_spacer(false)
+	var dismiss := _button("×",false,true)
+	dismiss.tooltip_text="关闭"
+	dismiss.custom_minimum_size=Vector2(44,40)
+	dismiss.pressed.connect(close)
+	head.add_child(dismiss)
+	var rule := ColorRect.new()
+	rule.color=RIM
+	rule.custom_minimum_size=Vector2(0,2)
+	rule.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stack.add_child(rule)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	stack.add_child(scroll)
+	var cards := VBoxContainer.new()
+	cards.add_theme_constant_override("separation",12)
+	cards.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(cards)
+	for section in sections:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel",_skin(Color("fbefd6"),RIM,18,1,3,18))
+		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		cards.add_child(card)
+		var inner := VBoxContainer.new()
+		inner.add_theme_constant_override("separation",9)
+		card.add_child(inner)
+		var caption := HBoxContainer.new()
+		caption.add_theme_constant_override("separation",10)
+		inner.add_child(caption)
+		var mark := ColorRect.new()
+		mark.color=LEAF
+		mark.custom_minimum_size=Vector2(5,22)
+		mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		caption.add_child(mark)
+		var heading := Label.new()
+		_type(heading,19,INK)
+		heading.text=section.title
+		caption.add_child(heading)
+		if section.has("hint"):
+			var hint := Label.new()
+			_type(hint,14,MUTED)
+			hint.text=section.hint
+			hint.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			caption.add_child(hint)
+		var grid := GridContainer.new()
+		grid.columns=section.get("columns",3)
+		grid.add_theme_constant_override("h_separation",8)
+		grid.add_theme_constant_override("v_separation",8)
+		inner.add_child(grid)
+		for item in section.items:
+			grid.add_child(_option(item))
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation",8)
+	stack.add_child(foot)
+	for i in footer.size():
+		var b := _option(footer[i],i==footer.size()-1)
+		foot.add_child(b)
+
+func _option(item:Array,main:=false) -> Button:
+	var active:bool=item.size()>2 and item[2]
+	var b := _button(("● " if active else "")+String(item[0]),main or active,true)
+	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	if active:
+		b.add_theme_stylebox_override("normal",_skin(LEAF,DEEP,14,2,2,12))
+	b.pressed.connect(choose.bind(_choices.size()))
+	_choices.append(item)
+	return b
+
 func chat(title:String,body:String,buttons:Array) -> void:
 	_present(title,body,buttons,clampi(buttons.size(),1,3),true)
 
