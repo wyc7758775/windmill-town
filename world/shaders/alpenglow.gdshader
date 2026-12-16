@@ -28,14 +28,21 @@ void sky() {
 	// 不做横向拉伸；和窗口宽高比无关，因为取样只依赖视线角度。
 	float around = uv.x < 0. ? uv.x + 6.283185 / 1.78 : uv.x;
 	float swing = abs(mod(around - 1. + .5, 1.) - .5);
-	vec3 side = texture(atlas, vec2(1. - swing, 1. - clamp(uv.y + .015, 0., 1.))).rgb;
-	vec3 scene = mix(side, texture(atlas, vec2(clamp(uv.x, 0., 1.), 1. - clamp(uv.y, 0., 1.))).rgb, room);
+	// 远山隔着几十公里的雪雾，不该像照片一样锐利：取较低一级 mip 让轮廓虚一些
+	float soft = 1.6 * (1. - smoothstep(.05, .45, uv.y));
+	vec3 side = textureLod(atlas, vec2(1. - swing, 1. - clamp(uv.y + .015, 0., 1.)), soft).rgb;
+	vec3 scene = mix(side, textureLod(atlas, vec2(clamp(uv.x, 0., 1.), 1. - clamp(uv.y, 0., 1.)), soft).rgb, room);
 	vec3 high = vec3(.051, .162, .311);
 	vec3 col = mix(scene, high, smoothstep(.73, 1.03, uv.y));
 	col = mix(vec3(.334, .275, .286), col, smoothstep(-.05, .11, h));
 	float warm = smoothstep(.42, .95, col.r);
 	col *= .88 + .46 * warm;
 	col += vec3(.61, .275, .072) * exp(-m * 8.);
+	// 雪雾：地平线附近叠一层带暖意的灰紫雾，越低越浓，远山只剩剪影层次
+	vec3 mist = mix(vec3(.62, .55, .58), vec3(.86, .66, .52), exp(-m * 2.2));
+	col = mix(col, mist, .7 * (1. - smoothstep(-.02, .34, h)));
+	// 整体压暗，留出暮色氛围，不让天空比雪地还亮
+	col *= .78;
 	float blue_hour = clamp(.16 + .54 * dusk + .07 * lit, 0., 1.);
 	float sun_k = 1. - smoothstep(.24, .78, blue_hour);
 	float zenith = smoothstep(.16, .78, h);
