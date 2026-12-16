@@ -1,0 +1,21 @@
+{
+	"麦香面粉":{"w":1,"h":2,"kind":"食材","rarity":0,"stack":1,"weight":1.0,"icon":"粉","color":"f3dca4","desc":"磨坊新磨的面粉，带着麦香。面包坊总用得上。"},
+	"栗子面包":{"w":1,"h":1,"kind":"食物","rarity":1,"stack":4,"weight":0.3,"icon":"包","color":"d9954f","desc":"外皮酥脆的栗子面包。吃下去能恢复一点健康。","use":"eat"},
+	"果蔬篮":{"w":2,"h":2,"kind":"食材","rarity":1,"stack":1,"weight":2.4,"icon":"篮","color":"8cc062","desc":"杂货铺装好的当季果蔬，邻居们都喜欢。"},
+	"小麦苗":{"w":1,"h":2,"kind":"植物","rarity":0,"stack":3,"weight":0.4,"icon":"苗","color":"7fc25a","desc":"育苗棚里的小麦苗，适合种在窗台。"},
+	"花种":{"w":1,"h":1,"kind":"植物","rarity":0,"stack":10,"weight":0.05,"icon":"种","color":"f1a4bf","desc":"早市分发的窗台花种。"},
+	"手冲咖啡":{"w":1,"h":2,"kind":"饮品","rarity":1,"stack":1,"weight":0.5,"icon":"啡","color":"8a5a3c","desc":"咖啡馆的手冲。喝下去精神一振。","use":"drink"},
+	"生椰拿铁":{"w":1,"h":2,"kind":"饮品","rarity":1,"stack":1,"weight":0.5,"icon":"椰","color":"e9d7b8","desc":"花园店的招牌，冰冰凉凉。","use":"drink"},
+	"热牛奶":{"w":1,"h":2,"kind":"饮品","rarity":0,"stack":1,"weight":0.5,"icon":"奶","color":"fbf3e4","desc":"温热的牛奶，冬天最适合。","use":"drink"},
+	"家酿咖啡":{"w":1,"h":2,"kind":"饮品","rarity":1,"stack":1,"weight":0.5,"icon":"酿","color":"6e4630","desc":"自己在家煮的咖啡。","use":"drink"},
+	"姜茶":{"w":1,"h":2,"kind":"饮品","rarity":1,"stack":2,"weight":0.4,"icon":"姜","color":"e7b35a","desc":"暖身的姜茶，驱寒，恢复健康。","use":"drink"},
+	"邮戳明信片":{"w":1,"h":1,"kind":"收藏","rarity":2,"stack":5,"weight":0.02,"icon":"戳","color":"e46b5c","desc":"盖着旧站邮戳的明信片。"},
+	"画片":{"w":1,"h":1,"kind":"收藏","rarity":2,"stack":5,"weight":0.02,"icon":"画","color":"7ba7d9","desc":"集会上得到的小画片。"},
+	"铜风铃":{"w":1,"h":2,"kind":"收藏","rarity":2,"stack":1,"weight":0.6,"icon":"铃","color":"d6a24a","desc":"星铃修好的铜风铃，风一吹就响。"},
+	"小齿轮":{"w":1,"h":1,"kind":"零件","rarity":1,"stack":10,"weight":0.1,"icon":"齿","color":"a6a9ad","desc":"从旧钟里拆下的小齿轮。"},
+	"月翼胸针":{"w":1,"h":1,"kind":"饰品","rarity":4,"stack":1,"weight":0.05,"icon":"月","color":"b9a7f0","desc":"暮暮送的月翼胸针，夜里会微微发亮。"},
+	"邻里纪念册":{"w":2,"h":2,"kind":"收藏","rarity":4,"stack":1,"weight":1.2,"icon":"册","color":"c98b5a","desc":"大家把和你的故事装订成的一册。"},
+	"滑板":{"w":3,"h":1,"kind":"装备","rarity":1,"stack":1,"weight":2.2,"icon":"板","color":"f0a048","desc":"春夏秋用的滑板。装备后按 G 踩上去，Shift 加速。","use":"equip","slot":"feet"},
+	"滑雪板":{"w":1,"h":4,"kind":"装备","rarity":2,"stack":1,"weight":2.8,"icon":"雪","color":"7fc4e8","desc":"冬天用的滑雪板，冰面上就是冰刀。装备后按 G 使用。","use":"equip","slot":"feet"},
+	"钓竿":{"w":4,"h":1,"kind":"装备","rarity":1,"stack":1,"weight":1.1,"icon":"竿","color":"9c7a4f","desc":"划船到湖心按 E 抛竿。","use":"equip","slot":"hand"}
+}

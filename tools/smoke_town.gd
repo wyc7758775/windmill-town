@@ -29,7 +29,8 @@ func _initialize():
 		func():town.command("equip");town.glide=6.,
 		func():town.command("equip"),
 		func():town.command("settings"),
-		func():town.hud.close();town.command("roster"),
+		func():town.hud.close();town.command("bag"),
+		func():town.bag.sort();town._use_item("热牛奶",town.hud._modal) if town.bag.has("热牛奶") else null;town.hud.close();town.command("roster"),
 		func():town.hud.close();town._profile(9);town._profile(12),
 		func():town.hud.close();town._new_day(),
 	]

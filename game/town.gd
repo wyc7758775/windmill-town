@@ -73,7 +73,7 @@ var phase:=2
 var day:=1
 var minute:=360.
 var score:=0
-var inventory:Array=[]
+var bag:=Bag.new()
 var progress:Array=[-1,-1,-1,-1,-1,-1]
 var work:=0.
 var brew:=0.
@@ -166,7 +166,7 @@ func _sound(key:String):
 
 func _save():
 	var cfg:=ConfigFile.new()
-	var data:={"pos":p,"place":place,"day":day,"minute":minute,"score":score,"progress":progress,"bag":inventory,"record":record,"season":season,"snow":snow,"night":light,"phase":phase,"pieces":pieces,"visit":visit,"bat_site":bat_site,"music":music,"order":order,"drink":drink,"social":life.social_state(),"health":health,"minds":society.snapshot(),"folk_health":residents.map(func(r):return r.get("health",90.))}
+	var data:={"pos":p,"place":place,"day":day,"minute":minute,"score":score,"progress":progress,"bag":bag.save(),"record":record,"season":season,"snow":snow,"night":light,"phase":phase,"pieces":pieces,"visit":visit,"bat_site":bat_site,"music":music,"order":order,"drink":drink,"social":life.social_state(),"health":health,"minds":society.snapshot(),"folk_health":residents.map(func(r):return r.get("health",90.))}
 	data.calendar=timeline.snapshot()
 	data.economy=economy.snapshot()
 	data.season_override=season_override
@@ -187,7 +187,8 @@ func _restore(slot:int):
 	minute=clampf(state.get("minute",360.),Timeline.START,Timeline.END)
 	score=state.get("score",0)
 	progress=state.get("progress",[-1,-1,-1,-1,-1,-1])
-	inventory=state.get("bag",[])
+	bag.load_state(state.get("bag",[]))
+	_starter_gear()
 	season_override=state.get("season_override",state.get("season","") if state.get("season","spring")!=Timeline.season_on(day) else "")
 	season=Timeline.season_on(day) if season_override.is_empty() else season_override
 	snow=state.get("snow","heavy")
@@ -419,7 +420,7 @@ func _finish_job():
 	progress[place]+=1
 	_sound("arrive")
 	if progress[place]==jobs.orders[place].size():
-		inventory.append(GIFTS[place])
+		bag.add(GIFTS[place])
 		var helper:int=SHOP_RESIDENTS[place]
 		life.adjust_player_affinity(helper,4.,"帮忙完成"+SHOPS[place]+"的订单")
 		economy.reward(helper,1.5,SHOPS[place]+"供货分成","shop"+str(place))
@@ -437,12 +438,19 @@ func _coffee(id:int):
 		var note:=_open_mail()
 		hud.chat("银杏邮筒 · 给小橘",note,[["收好信",hud.close]])
 	elif order>=5.65:
-		inventory.append(drink)
+		bag.add(drink)
 		order=0.
 		hud.toast("拿到一杯"+drink+"，还热着呢。")
 		_sound("arrive")
 	elif order>0:hud.toast("咖啡师正在制作饮品。")
-	else:hud.chat("瑞幸 · 花园店","贝贝在窗口接单，阿青已经把咖啡机预热了。今天想喝什么？",[["生椰拿铁",_buy.bind("生椰拿铁")],["热牛奶",_buy.bind("热牛奶")]])
+	else:hud.chat("瑞幸 · 花园店",_kiosk_greeting(),[["生椰拿铁",_buy.bind("生椰拿铁")],["热牛奶",_buy.bind("热牛奶")]])
+
+func _kiosk_greeting()->String:
+	# 当班的是谁就由谁招呼，名字来自居民对象，不写死店员。
+	var crew:Array=society.workplace(Society.KIOSK).on_duty.keys()
+	if crew.is_empty():return "柜台暂时没人，稍等一下。今天想喝什么？"
+	if crew.size()==1:return "%s一个人守着吧台。今天想喝什么？"%residents[crew[0]].name
+	return "%s在窗口接单，%s已经把咖啡机预热了。今天想喝什么？"%[residents[crew[1]].name,residents[crew[0]].name]
 
 func _buy(title:String):
 	drink=title
@@ -499,7 +507,7 @@ func _reward():
 	if visit!=8:return
 	visit=9
 	score+=3
-	inventory.append("月翼胸针")
+	bag.add("月翼胸针")
 	life.adjust_player_affinity(8,8.,"找回月光")
 	_sound("success")
 	hud.toast("暮暮送给你一枚月翼胸针。")
@@ -621,7 +629,7 @@ func _new_day():
 	delay=randf_range(5.,18.)
 	pieces.clear()
 	phase=randi_range(0,6)
-	inventory=inventory.filter(func(a):return not a in NOTES)
+	bag.remove_where(func(a):return a in NOTES)
 	_enter(-1,START)
 	_change()
 	_sound("newday")
@@ -821,7 +829,7 @@ func command(key:String):
 	match key:
 		"map":_map()
 		"calendar":_calendar()
-		"bag":hud.panel("小橘的背包","小镇积分 %d　·　最长锦鲤 %d 厘米　·　健康 %.0f\n\n%s"%[score,record,health,"\n".join(inventory) if inventory else "还没有收集物品，去看看居民们的委托吧。"],[["查看委托",_journal]])
+		"bag":_open_bag()
 		"jobs":_journal()
 		"roster":_roster()
 		"help":_help()
@@ -863,13 +871,57 @@ func _toggle_equip():
 	if room:
 		hud.toast("在室内不能用滑行装备")
 		return
+	var want:="滑雪板" if season=="winter" else "滑板"
 	if equip!="":
 		equip=""
-		hud.toast("收起了"+("滑雪板" if season=="winter" else "滑板")+"，Shift 跑步")
+		hud.toast("收起了"+want+"，Shift 跑步")
 	else:
+		if bag.slots.feet!=want:
+			var held:Dictionary={}
+			for it in bag.items:
+				if it.name==want:held=it
+			if held.is_empty():
+				hud.toast("背包里没有"+want+"。")
+				return
+			bag.equip(held)
 		equip="glide"
 		hud.toast(("穿上滑雪板（冰面上就是溜冰）" if season=="winter" else "踩上滑板")+"，Shift 加速，再按 G 收起")
 	ride=_mode(false)
+
+func _starter_gear():
+	for g in ["滑板","滑雪板","钓竿"]:
+		if not bag.has(g):bag.add(g)
+	if bag.slots.hand=="":
+		for it in bag.items:
+			if it.name=="钓竿":
+				bag.equip(it)
+				break
+
+func _bag_stats()->Dictionary:
+	return {"积分":score,"健康":"%.0f / 100"%health,"最长锦鲤":"%d 厘米"%record if record>0 else "还没钓到","出行":{"walk":"步行","board":"滑板","ski":"滑雪","skate":"溜冰","boat":"划船"}.get(ride,ride),"装备键":"G 穿上/收起滑行装备"}
+
+func _open_bag():
+	var view=preload("res://ui/backpack.gd").new()
+	hud.modal(view)
+	view.setup(bag,hud,_bag_stats())
+	view.used.connect(_use_item.bind(view))
+	view.dropped.connect(func(item):hud.toast("丢掉了"+Bag.label(item));_save())
+	view.changed.connect(func():
+		if equip!="" and bag.slots.feet not in ["滑板","滑雪板"]:equip=""
+		_save())
+
+func _use_item(item:String,view):
+	var d:=Bag.info(item)
+	match str(d.get("use","")):
+		"eat","drink":
+			bag.remove(item)
+			var gain:=8. if d.use=="drink" else 6.
+			health=minf(100.,health+gain)
+			hud.toast("%s了%s，健康 +%.0f"%["喝" if d.use=="drink" else "吃",item,gain])
+			view.set_stats(_bag_stats())
+			_save()
+		"read":
+			hud.chat("一封信",item,[["收好",hud.close]])
 
 const SKI_MAX := 8.2
 const SKI_PUSH := 1.7
@@ -1012,7 +1064,7 @@ func _tick(dt:float):
 		brew+=dt
 		if brew>=3.4:
 			brew=0.
-			inventory.append("家酿咖啡")
+			bag.add("家酿咖啡")
 			_sound("success")
 			hud.toast("小橘的手冲咖啡做好了。")
 	else:_move(dt)
@@ -1334,18 +1386,18 @@ func _update_schedule():
 
 func _open_mail()->String:
 	var text:String=NOTES[(day-1)%NOTES.size()]
-	if not inventory.has(text):inventory.append(text)
+	if not bag.has(text):bag.add(text)
 	if day>=5 and not timeline.badges.has("post"):
 		timeline.badges.post=true
-		inventory.append("邮戳明信片")
+		bag.add("邮戳明信片")
 		text+="\n棉棉附了一张旧站明信片。去问问她那封没有门牌的信吧。"
 	if day>=113 and not timeline.badges.has("stall"):
 		timeline.badges.stall=true
-		inventory.append("铜风铃")
+		bag.add("铜风铃")
 		text+="\n星铃的修铃摊开张了。他寄来了第一串铜铃。"
 	if day>=225 and not timeline.badges.has("album"):
 		timeline.badges.album=timeline.seen.size()
-		inventory.append("邻里纪念册")
+		bag.add("邻里纪念册")
 		text+="\n大家把你们的 %d 段故事装订成一册。"%timeline.seen.size()
 	_save()
 	return text
@@ -1391,7 +1443,7 @@ func _walk_outside(to:Vector2):
 func _friend_menu(i:int):
 	var r:Dictionary=residents[i]
 	var event:=Stories.next(i,life.player_affinity(i),timeline.seen)
-	var opts:Array=[["分一份早餐" if i==4 and ("热牛奶" in inventory or "栗子面包" in inventory) else "从背包选礼物",_choose_gift.bind(i)]]
+	var opts:Array=[["分一份早餐" if i==4 and (bag.has("热牛奶") or bag.has("栗子面包")) else "从背包选礼物",_choose_gift.bind(i)]]
 	var detail:String="我最近迷上了"+r.favorite+"。"
 	if r.wallet<r.expense:detail="钱袋轻了，明早得去杂货铺问问还有没有活。"
 	if not timeline.active.is_empty():opts.append(["继续赴约",_visit_activity])
@@ -1409,10 +1461,10 @@ func _choose_gift(i:int):
 		return
 	var opts:Array=[]
 	var listed:={}
-	for item in inventory:
-		if item in NOTES or item=="邻里纪念册" or listed.has(item):continue
+	for item in bag.names():
+		if item in NOTES or item=="邻里纪念册" or listed.has(item) or Bag.info(item).kind in ["装备","信件"]:continue
 		listed[item]=true
-		opts.append(["%s × %d"%[item,inventory.count(item)],_give.bind(i,item)])
+		opts.append(["%s × %d"%[item,bag.count(item)],_give.bind(i,item)])
 	var text:="本周已送 %d 份。每天一份，每周两份，周日刷新。"%timeline.gift_count(i)
 	if Timeline.born(day)==i:text="生日礼物会让对方印象更深，今天不受周限。"
 	if opts.is_empty():text="背包还没有礼物。去店里做委托，或到咖啡亭取一杯热牛奶。"
@@ -1420,8 +1472,8 @@ func _choose_gift(i:int):
 	hud.panel("送给"+residents[i].name,text,opts,2)
 
 func _give(i:int,item:String):
-	if not _guest_here(i) or item not in inventory or not timeline.record_gift(i,item):return
-	inventory.erase(item)
+	if not _guest_here(i) or not bag.has(item) or not timeline.record_gift(i,item):return
+	bag.remove(item)
 	economy.gift(i,item)
 	var reaction:=Preferences.gift_score(residents[i],item)
 	if i<society.residents.size():society.residents[i].mind.remember(day,int(minute),"小橘送了我"+item)
@@ -1512,7 +1564,7 @@ func _finale():
 	var f:=Timeline.fair(day)
 	life.adjust_affinity(f[3],f[4],4.,f[0])
 	timeline.badges[f[0]]=day
-	inventory.append(f[8])
+	bag.add(f[8])
 	score+=5
 	hero.wave()
 	_sound("success")
@@ -1541,7 +1593,7 @@ func _resolve_story(event:Dictionary,choice:Array):
 	life.adjust_affinity(i,event.other,choice[3],event.title)
 	if event.key=="prince_apprentice" and choice[2]>5.:economy.reward(4,2.5,"帮松果整理零件",event.key)
 	if event.key=="prince_pay":economy.reward(4,5.,"花铃订单",event.key)
-	if event.key=="bat_chime" and choice[2]>5.:inventory.append("铜风铃")
+	if event.key=="bat_chime" and choice[2]>5.:bag.add("铜风铃")
 	timeline.active.clear()
 	_update_schedule()
 	_sound("success")

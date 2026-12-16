@@ -268,6 +268,17 @@ func choose(i:int) -> void:
 	if callback.is_valid():
 		callback.call()
 
+## 全屏的自绘界面（如网格背包）作为模态窗打开，Esc / close() 关闭。
+func modal(view:Control) -> void:
+	close()
+	_reset_stick()
+	_stick_bg.hide()
+	_sprint.hide()
+	_action.hide()
+	_choices=[]
+	_modal=view
+	_ui.add_child(view)
+
 func panel(title:String,body:String,buttons:Array,columns:int=1) -> void:
 	_present(title,body,buttons,clampi(columns,1,5),false)
 

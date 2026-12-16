@@ -35,4 +35,11 @@ func _initialize():
 				total+=1
 				if minf(c.r,minf(c.g,c.b))>.93:white+=1
 		print("CAPTURE ",s[0]," white=%.4f"%(float(white)/total))
+	# 背包界面
+	for n in ["栗子面包","栗子面包","果蔬篮","生椰拿铁","邮戳明信片","月翼胸针","花种","花种","小齿轮","第一杯咖啡的香气，留给路过的小橘。"]:
+		town.bag.add(n)
+	town.command("bag")
+	for k in 20:await process_frame
+	root.get_viewport().get_texture().get_image().save_png("/tmp/wt_bag.png")
+	print("CAPTURE bag")
 	quit()
