@@ -83,6 +83,7 @@ var fish:=-1.
 var bite:=0.
 var record:=0
 var music:=false
+var motion_blur:=true
 var delay:=0.
 var visit:=-1
 var bat_site:=0
@@ -166,7 +167,7 @@ func _sound(key:String):
 
 func _save():
 	var cfg:=ConfigFile.new()
-	var data:={"pos":p,"place":place,"day":day,"minute":minute,"score":score,"progress":progress,"bag":bag.save(),"record":record,"season":season,"snow":snow,"night":light,"phase":phase,"pieces":pieces,"visit":visit,"bat_site":bat_site,"music":music,"order":order,"drink":drink,"social":life.social_state(),"health":health,"minds":society.snapshot(),"folk_health":residents.map(func(r):return r.get("health",90.))}
+	var data:={"pos":p,"place":place,"day":day,"minute":minute,"score":score,"progress":progress,"bag":bag.save(),"record":record,"season":season,"snow":snow,"night":light,"phase":phase,"pieces":pieces,"visit":visit,"bat_site":bat_site,"music":music,"motion_blur":motion_blur,"order":order,"drink":drink,"social":life.social_state(),"health":health,"minds":society.snapshot(),"folk_health":residents.map(func(r):return r.get("health",90.))}
 	data.calendar=timeline.snapshot()
 	data.economy=economy.snapshot()
 	data.season_override=season_override
@@ -200,6 +201,7 @@ func _restore(slot:int):
 	delay=randf_range(5.,18.)
 	record=state.get("record",0)
 	music=state.get("music",false)
+	motion_blur=state.get("motion_blur",true)
 	order=state.get("order",0.)
 	drink=state.get("drink","")
 	$Music.playing=music and audio.has("bgm")
@@ -798,6 +800,9 @@ func _settings():
 			["自然昼夜",_stay(_set_time.bind("auto")),light=="auto"],
 			["白昼",_stay(_set_time.bind("day")),light=="day"],
 			["夜色",_stay(_set_time.bind("night")),light=="night"]]},
+		{title="画面",hint="滑雪、溜冰、滑板高速时的径向模糊",columns=3,items=[
+			["动态模糊 · 开",_stay(func():motion_blur=true;_save()),motion_blur],
+			["动态模糊 · 关",_stay(func():motion_blur=false;_save()),not motion_blur]]},
 		{title="声音",columns=3,items=[
 			["音乐 · 开",_stay(_music if not music else Callable()),music],
 			["音乐 · 关",_stay(_music if music else Callable()),not music]]},
@@ -924,6 +929,9 @@ func _use_item(item:String,view):
 			hud.chat("一封信",item,[["收好",hud.close]])
 
 const SKI_MAX := 8.2
+const SKATE_MAX := 7.8
+const SKATE_CRUISE := 4.4
+const SKATE_PUSH := 1.9
 const SKI_PUSH := 1.7
 const FALL_TIME := 2.6
 
@@ -974,6 +982,25 @@ func _move(dt:float):
 		if p.distance_squared_to(route[0])<.0001:
 			p=route[0]
 			route.remove_at(0)
+	elif ride=="skate":
+		# 溜冰：冰面几乎没有摩擦，蹬冰慢慢加速；Shift 冲刺提高极速和蹬冰力度。
+		# 速度越快转向越钝，松手后靠惯性长距离滑行。
+		var s:=velocity.length()
+		var heading:=velocity/s if s>.05 else Vector2(sin(yaw),cos(yaw))
+		if manual:
+			var want:=stick.normalized()
+			if s<.6:heading=want  # 原地起步可以随意转向
+			var turn:=heading.angle_to(want)
+			var rate:=lerpf(4.2,1.5,clampf(s/SKATE_MAX,0.,1.))
+			heading=heading.rotated(clampf(turn,-rate*dt,rate*dt))
+			var top:=SKATE_MAX if fast else SKATE_CRUISE
+			var push:=(SKATE_PUSH*1.6 if fast else SKATE_PUSH)*(1.-.55*s/SKATE_MAX)
+			s=move_toward(s,top,push*dt) if s<top else move_toward(s,top,.9*dt)
+			s-=absf(turn)*.8*dt*clampf(s/3.,0.,1.)
+		s=move_toward(maxf(s,0.),0.,(.12 if manual else .32)*dt)
+		velocity=heading*s
+		p=nav.move(p,velocity*dt)
+		glide=s
 	elif ride=="ski":
 		# 滑雪有惯性：蹬雪慢慢加速到最高速，速度越快转向越迟钝，急转会掉速。
 		var s:=velocity.length()
@@ -1111,6 +1138,9 @@ func _present(dt:float):
 	kitty.position=gear.to_global(Vector3(0,.385,.83)) if ride=="boat" else xyz(k.pos,_height(k.pos))
 	kitty.rotation.y=yaw+.28 if ride=="boat" else k.yaw
 	hero.tumble=1.-tumble/FALL_TIME if tumble>0. else -1.
+	hero.boost=Input.is_key_pressed(KEY_SHIFT) or hud.fast
+	var rush:=smoothstep(4.6,7.8,speed) if ride in ["skate","ski","board"] and not room else 0.
+	cam.speed_blur(rush if motion_blur else 0.,dt)
 	hero.pose(elapsed,dt,speed,ride,kitty.global_position,pet,1. if carrying or work>0. or brew>0. else 0.,focus>=0)
 	kitty.pose(elapsed,dt,0. if idle else k.speed,k.mood,pet,hero.global_position)
 	gear.advance(elapsed,dt,ride,speed,hero.phase,fish/maxf(.01,bite) if fish>=0. else -1.)

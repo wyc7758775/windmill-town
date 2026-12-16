@@ -23,6 +23,9 @@ var _hidden := {}
 var _last := Vector3.ZERO
 var _lens := ColorRect.new()
 var _filter := ShaderMaterial.new()
+var _blur := ColorRect.new()
+var _blur_mat := ShaderMaterial.new()
+var _blur_now := 0.
 
 func _ready() -> void:
 	near = .055
@@ -39,6 +42,19 @@ func _ready() -> void:
 	_filter.shader = preload("res://world/shaders/long_lens.gdshader")
 	_lens.material = _filter
 	_lens.hide()
+	_blur_mat.shader = preload("res://world/shaders/speed_blur.gdshader")
+	_blur.material = _blur_mat
+	_blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_blur)
+	_blur.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_blur.hide()
+
+## 高速动态模糊强度 0..1（由 town 按速度和设置项给出），平滑过渡。
+func speed_blur(target:float,dt:float) -> void:
+	_blur_now = lerpf(_blur_now,clampf(target,0.,1.),1.-exp(-dt*5.))
+	_blur.visible = _blur_now > .02
+	if _blur.visible:
+		_blur_mat.set_shader_parameter("strength",_blur_now)
 
 func orbit(delta:Vector2) -> void:
 	if _inside:

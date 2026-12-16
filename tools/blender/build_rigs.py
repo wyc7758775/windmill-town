@@ -5,7 +5,7 @@
 
 产物：
     assets/rigs/folk.glb     居民通用骨骼 + 蒙皮肢体 + Walk/SeniorWalk/Run/Hover
-    assets/rigs/orange.glb   小橘骨骼 + 蒙皮肢体 + Walk/Run
+    assets/rigs/orange.glb   小橘骨骼 + 蒙皮肢体 + Walk/Run + 溜冰 SkateBack/SkateSwing/SkateGlide
     tools/blender/rigs.blend 可在 Blender 里继续手工修改的源文件
     tools/cascadeur/*.fbx    交给 Cascadeur 精修动作的骨骼与动作
     assets/rigs/clips.json   每个片段若干帧的关节旋转真值，供 Godot 校验导入是否一致
@@ -354,6 +354,72 @@ def hover_pose(t, layout):
     return pose, hips
 
 
+SKATES = {
+    # 巡航：背手、身体前倾、长而稳的侧蹬，职业选手放松滑行的样子
+    "SkateBack": dict(drop=-.1, lean=.42, out=.2, back=.34, lift=.06, sway=.05, track=.07, arms="back", amp=0.),
+    # 冲刺（Shift）：深蹲、大幅侧蹬，双臂左右大摆
+    "SkateSwing": dict(drop=-.15, lean=.56, out=.27, back=.42, lift=.09, sway=.07, track=.065, arms="swing", amp=.95),
+    # 惯性滑行：双脚收在身下，手臂张开保持平衡
+    "SkateGlide": dict(drop=-.06, lean=.2, out=.03, back=.07, lift=0., sway=.02, track=.08, arms="balance", amp=.08),
+}
+
+
+def skate_pose(t, layout, g):
+    """溜冰一个循环 = 左脚蹬冰 + 右脚蹬冰。蹬冰脚贴着冰面向侧后方推出（内刃），
+    收腿时抬起，回到身下滑行；重心压在滑行脚一侧。"""
+    pose = {k: (0.0, 0.0, 0.0) for k in layout}
+    w = 2 * math.pi * t
+    hips = Vector((-g["sway"] * math.sin(w), g["drop"] + .012 * math.cos(2 * w), 0))
+    yaw = .1 * math.sin(w) * (g["out"] / .27)
+    # 前倾分给骨盆和上身，裙子跟着骨盆一起倾，不会在腰后露出缝隙
+    tilt = .5 * g["lean"]
+    pose["Hips"] = (tilt, yaw, 0.0)
+    l1 = layout["ThighL"][1][1] - layout["KneeL"][1][1]
+    l2 = layout["KneeL"][1][1] - layout["FootL"][1][1]
+    ankle_h = layout["FootL"][1][1]
+    for s, n, off in ((1, "L", 0.0), (-1, "R", .5)):
+        f = (t + off) % 1.0
+        edge = 0.0
+        if f < .45:
+            u = ease(f / .45)
+            x, z, y = s * (g["track"] + g["out"] * u), -g["back"] * u, 0.0
+            edge = s * .3 * math.sin(math.pi * f / .45) * (g["out"] / .27)
+        elif f < .68:
+            u = (f - .45) / .23
+            e = ease(u)
+            x = s * (g["track"] + g["out"] * (1 - e))
+            z = -g["back"] * (1 - e) + .05 * math.sin(math.pi * u)
+            y = g["lift"] * math.sin(math.pi * u)
+        else:
+            u = (f - .68) / .32
+            x, z, y = s * g["track"], .05 * math.sin(math.pi * u) * (g["out"] / .27), 0.0
+        hip = Vector(layout["Thigh" + n][1]) + hips
+        p, k, r = leg_ik(hip, Vector((x, ankle_h + y, z)), l1, l2)
+        pose["Thigh" + n] = (p - tilt, -yaw * .5, r)
+        pose["Knee" + n] = (k, 0.0, 0.0)
+        pose["Foot" + n] = (-p - k, 0.0, -r + edge)
+        if g["arms"] == "swing":
+            # 蹬左脚时右臂向前斜摆过身体、左臂后摆，反之亦然
+            a = g["amp"] * math.sin(w) * s
+            fwd = max(0.0, -a)
+            pose["Arm" + n] = (a, -s * .25 * fwd, s * (.18 + .25 * max(0.0, a)))
+            pose["Elbow" + n] = (-(.35 + .5 * fwd), 0.0, 0.0)
+            pose["Hand" + n] = (-.1 * fwd, 0.0, 0.0)
+        elif g["arms"] == "back":
+            # 背手：上臂后摆，前臂向内折到腰后
+            pose["Arm" + n] = (.48, 0.0, -s * .1)
+            pose["Elbow" + n] = (-1.45, -s * 1.3, 0.0)
+            pose["Hand" + n] = (0.0, 0.0, s * .2)
+        else:
+            wob = g["amp"] * math.sin(w + (0 if s > 0 else 1.3))
+            pose["Arm" + n] = (-.15 + wob, 0.0, s * (.78 + .5 * wob))
+            pose["Elbow" + n] = (-.28, 0.0, 0.0)
+            pose["Hand" + n] = (0.0, 0.0, s * .25)
+    pose["Spine"] = (g["lean"] - tilt, -.6 * yaw, .5 * g["sway"] * math.sin(w))
+    pose["Neck"] = (-.75 * g["lean"], .4 * yaw, -.3 * g["sway"] * math.sin(w))
+    return pose, hips
+
+
 # ---------------------------------------------------------------- 写入动作
 def bake_action(rig, clip, sampler, layout, truth):
     action = bpy.data.actions.new(clip)
@@ -416,7 +482,7 @@ def main():
         ("folk", folk_layout(), FOLK_ARM, FOLK_LEG, FOLK_NECK, ["Skin", "Sleeve", "Fore", "Pants"],
          (.307, .325), (.378, .368), ["Walk", "SeniorWalk", "Run", "Hover"]),
         ("orange", orange_layout(), ORANGE_ARM, ORANGE_LEG, ORANGE_NECK, ["Skin", "Sleeve", "Fore", "Leg"],
-         (.294, .293), (.371, .363), ["Walk", "Run"]),
+         (.294, .293), (.371, .363), ["Walk", "Run", "SkateBack", "SkateSwing", "SkateGlide"]),
     ]
     for name, layout, arm, leg, neck, mats, arm_len, leg_len, clips in specs:
         rig = build_armature(name, layout)
@@ -425,6 +491,8 @@ def main():
         for clip in clips:
             if clip == "Hover":
                 sampler = lambda t, layout=layout: hover_pose(t, layout)
+            elif clip in SKATES:
+                sampler = lambda t, g=SKATES[clip], layout=layout: skate_pose(t, layout, g)
             else:
                 sampler = lambda t, g=GAITS[clip], layout=layout: gait_pose(t, g, layout)
             bake_action(rig, clip, sampler, layout, truth[name])

@@ -39,6 +39,11 @@ var ankle_locks := [Vector3.ZERO,Vector3.ZERO]
 var locked := [false,false]
 var cloth := StandardMaterial3D.new()
 var tumble := -1.0
+## 由 town 设置：Shift 加速中（溜冰时切换为摆臂冲刺动作）
+var boost := false
+var skate_w := 0.0
+var skate_sprint := 0.0
+const SKATE_STRIDE := 3.4
 
 func _enter_tree() -> void:
 	add_to_group("actor")
@@ -166,7 +171,10 @@ func pose(t:float,dt:float,speed:float,mode:String,kitty:Vector3,pet:float,work:
 	greeting=maxf(0.,greeting-dt) if not moving else 0.
 	var length:=1.49+.68*sprint
 	if rig:length=lerpf(1.25,2.3,sprint)
-	phase=fposmod(phase+TAU*dt*(minf(speed/length,2.45) if walking else (1.15 if mode=="ski" else .69)),TAU)
+	var cadence:=.69
+	if mode=="ski":cadence=1.15
+	elif mode=="skate":cadence=clampf(speed/SKATE_STRIDE,.22,1.75)
+	phase=fposmod(phase+TAU*dt*(minf(speed/length,2.45) if walking else cadence),TAU)
 	# 走路/跑步改用 Blender 动作片段；下面的程序化公式暂时把步态权重置零，只保留表情、挥手、搬运等动作层。
 	var wr:=weight
 	var sr:=sprint
@@ -259,11 +267,34 @@ func pose(t:float,dt:float,speed:float,mode:String,kitty:Vector3,pet:float,work:
 			for pair in [[thighs[i],"Thigh"],[knees[i],"Knee"],[feet[i],"Foot"]]:
 				var node:Node3D=pair[0]
 				node.quaternion=node.quaternion.slerp(legs.get(pair[1]+n,Quaternion.IDENTITY),wr)
+	_skate_layer(dt,speed,mode,smooth)
 	weight=wr
 	sprint=sr
 	if tumble>=0.:
 		Forms.fall_overlay(tumble,body,spine,neck,shoulders,forearms,thighs,knees,feet)
 	if rig:rig.sync()
+
+func _skate_layer(dt:float,speed:float,mode:String,smooth:float) -> void:
+	# 溜冰整套动作来自 Blender 片段：慢速张手滑行，巡航背手，Shift 冲刺双臂大摆。
+	var skating:bool=mode=="skate" and rig!=null and rig.has_clip("SkateBack")
+	skate_w=lerpf(skate_w,1. if skating else 0.,smooth*.6)
+	if skate_w<.01 or rig==null:
+		return
+	skate_sprint=lerpf(skate_sprint,1. if boost and speed>1. else 0.,1.-exp(-dt*3.5))
+	var cruise:=smoothstep(.5,2.2,speed)
+	var u:=phase/TAU
+	var clip:Dictionary=Rig.mix(rig.sample("SkateGlide",u),rig.sample("SkateBack",u),cruise)
+	clip=Rig.mix(clip,rig.sample("SkateSwing",u),skate_sprint*cruise)
+	var rot:Dictionary=clip.rot
+	body.position=body.position.lerp(Vector3(0,.034,0)+clip.hips,skate_w)
+	var pairs:=[[body,"Hips"],[spine,"Spine"],[neck,"Neck"]]
+	for i in 2:
+		var n:="R" if i==0 else "L"
+		pairs.append_array([[shoulders[i],"Arm"+n],[forearms[i],"Elbow"+n],[hands[i],"Hand"+n],[thighs[i],"Thigh"+n],[knees[i],"Knee"+n],[feet[i],"Foot"+n]])
+	for pair in pairs:
+		var node:Node3D=pair[0]
+		node.quaternion=node.quaternion.slerp(rot.get(pair[1],Quaternion.IDENTITY),skate_w)
+	skirt.rotation.x=lerpf(skirt.rotation.x,-.2-.15*skate_sprint,skate_w)
 
 func _leg(i:int,s:float,mode:String,speed:float,length:float):
 	var u:=fposmod(phase/TAU+.5*(1-i)+.5,1.)-.5

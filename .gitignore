@@ -6,3 +6,4 @@ exports/
 *.log
 *.tmp
 export_credentials.cfg
+*.blend1
