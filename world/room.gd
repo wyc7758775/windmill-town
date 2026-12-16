@@ -36,11 +36,13 @@ var _stamp: Node3D
 var _leaves: Node3D
 var _tint: int
 var _night := false
+## 店主外观：{"id":居民编号} 用居民本人的模型，{"shop":i} 用店铺制服造型
+var keeper_look: Dictionary = {}
 
 func build(id: int, town: Dictionary) -> void:
 	_id = id
 	add_child(_builder)
-	_tint = COLORS[id] if id<6 else int([0x336b86,0xa34c38,0x237775,0xb45372,0x447257,0x594570][id-60]) if id>=60 else 0x28675c
+	_tint = COLORS[id] if id<6 else int([0x336b86,0xa34c38,0x237775,0xb45372,0x447257,0x594570,0x4f6a52,0x8a5a3c,0x3f6f8f][id-60]) if id>=60 else 0x28675c
 	_light(Vector3(-2.36,3.8,-1.46),Color("ffdeaa"),10.2)
 	_light(Vector3(2.83,3.31,1.39),Color("fff2d3"),8.7)
 	if id==25 or id==26:
@@ -67,7 +69,10 @@ func build(id: int, town: Dictionary) -> void:
 		keeper.position = Vector3(0,0,-2.65)
 		guest.position = Vector3(2.21,0,2.78)
 		guest.rotation.y = -1.64
-		keeper.build_shop(id,false)
+		if keeper_look.has("id"):
+			keeper.build(int(keeper_look.id))
+		else:
+			keeper.build_shop(int(keeper_look.get("shop",id)),false)
 		guest.build_shop(id,true)
 		for step in PRODUCT[id]:
 			var item := _make(PRODUCT[id][step])

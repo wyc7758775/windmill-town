@@ -14,10 +14,10 @@ const BLUE := 0x476C9E
 const GLASS := -1
 const SNOW := -2
 const SIDES := [-1.0, 1.0]
-const TILE := [0x336B86,0xA34C38,0x237775,0xB45372,0x447257,0x594570]
+const TILE := [0x336B86,0xA34C38,0x237775,0xB45372,0x447257,0x594570,0x4f6a52,0x8a5a3c,0x3f6f8f]
 const BOOKS := [TEAL, RED, GOLD, BLUE, HONEY, CREAM, ROSE]
-const EAVES := [3.73,3.81,4.41,3.58,4.13,4.30]
-const RISE := [2.21,1.61,1.14,2.00,1.36,2.71]
+const EAVES := [3.73,3.81,4.41,3.58,4.13,4.30,3.6,3.92,3.68]
+const RISE := [2.21,1.61,1.14,2.00,1.36,2.71,1.8,1.9,1.72]
 
 var _forms: Array[Mesh] = []
 var _glow := StandardMaterial3D.new()

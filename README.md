@@ -50,6 +50,10 @@
 
 居民日程与冬季路线在 [residents.json](assets/residents.json)，住处和家庭成员在 [homes.json](assets/homes.json)。
 
+## 居民与小镇作息
+
+13 位居民各有住处、职业和作息：饭点回家做饭，店铺 7:00–21:00 营业，21:00 全镇打烊回家。每个人都有健康值，雪天会摔跤，睡觉可以恢复。对话通过 `Voice` 接口生成，可替换为大模型。详见 [居民架构](docs/居民架构.md)。
+
 ## 角色模型与动作（Blender / Cascadeur）
 
 - `tools/blender/build_rigs.py` 在 Blender 中生成居民与小橘的骨骼、连续蒙皮的脖子/手臂/腿，以及 Walk、SeniorWalk、Run、Hover 动作，导出到 `assets/rigs/*.glb`：

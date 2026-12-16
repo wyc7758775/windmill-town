@@ -94,6 +94,15 @@ func _cottage(id:int,roof:int,wall:int) -> void:
 
 func _front(id:int,roof:int,wall:int,high:float,ridge:float) -> void:
 	match id:
+		67:
+			for k in 3:
+				_oval(CREAM,-1.0+k*0.9,0.28,-0.1,0.34,0.3,0.28)
+				_oval(HONEY,-1.0+k*0.9,0.52,-0.1,0.2,0.08,0.18)
+		68:
+			_round(DARK,-0.6,0.32,-0.1,0.34,0.62)
+			_round(GOLD,-0.6,0.66,-0.1,0.12,0.12)
+			for k in 4:
+				_round(HONEY,0.4+k*0.28,0.14,-0.15,0.1,0.26)
 		60:
 			_envelope(0,high+0.603,2.805,1.237)
 			_box(RED,1.087,1.483,2.907,0.461,0.623,0.286)
@@ -227,7 +236,7 @@ func _workbench(id:int) -> void:
 	_frame = Transform3D.IDENTITY
 
 func furnish(parent:Node3D,id:int) -> void:
-	if id < 60 or id > 65:
+	if id < 60 or id > 69 or id == 66:
 		return
 	var accent:int = TILE[id-60]
 	# The rug and stitched border are flush with the walkable floor.
@@ -274,4 +283,25 @@ func furnish(parent:Node3D,id:int) -> void:
 		_pot(3.723,0.584,1.632,ROSE)
 	else:
 		_tea(3.723,0.584,1.632)
+	_kitchen(accent)
 	_finish(parent)
+
+# 每户东墙的小厨房：橱柜台面、双灶、水槽、吊柜和一口汤锅，居民饭点在这里做饭。
+func _kitchen(accent:int) -> void:
+	var x := 4.42
+	_box(OAK,x,0.45,0.29,0.66,0.9,1.42)
+	_box(CREAM,x,0.925,0.29,0.72,0.05,1.48)
+	for z in [-0.12,0.7]:
+		_box(accent,x-0.335,0.46,z,0.02,0.74,0.62)
+		_round(GOLD,x-0.35,0.62,z,0.018,0.06)
+	_box(DARK,x,0.955,-0.08,0.5,0.02,0.6)
+	for z in [-0.23,0.07]:
+		_round(DARK,x,0.968,z,0.11,0.012)
+		_round(GOLD,x,0.97,z,0.065,0.01)
+	_box(GLASS,x,0.94,0.73,0.4,0.03,0.42)
+	_round(CREAM,x+0.2,1.06,0.73,0.016,0.22)
+	_box(OAK,x+0.1,2.05,0.29,0.42,0.7,1.42)
+	_box(accent,x-0.115,2.05,0.29,0.02,0.6,1.3)
+	_round(ROSE,x,1.06,-0.23,0.14,0.18)
+	_round(DARK,x,1.16,-0.23,0.15,0.02)
+	_box(OAK,x,0.32,-0.53,0.6,0.02,0.1)

@@ -460,6 +460,11 @@ func _worker(p:Node3D,s:float) -> void:
 		_oval(APRON,0,-0.591,0.057,0.112,0.102,0.178)
 		_finish(foot)
 
+## 在岗店员人数：0 全部离岗（打烊/吃饭），1 只留制作的那位，2 两人都在
+func set_staff(count:int) -> void:
+	for j in _staff.size():
+		_staff[j].visible = count>=2 or (count==1 and j==1)
+
 func advance(t:float,dt:float,order:float) -> void:
 	_wheel.rotation.z=t*0.317
 	var ready := 1.0-smoothstep(0.0,1.45,order)

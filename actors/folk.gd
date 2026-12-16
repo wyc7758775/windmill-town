@@ -55,6 +55,8 @@ var _sleeves: Array[MeshInstance3D] = []
 var _cuffs: Array[Node3D] = []
 var _wings: Array[Node3D] = []
 var _hands: Array[Node3D] = []
+## 摔跤进度 0~1（<0 表示没在摔），由 town 每帧写入
+var tumble := -1.0
 var _rig
 var _use_rig := false
 var _tool: Node3D
@@ -425,6 +427,27 @@ func dress(season: String, snowfall: String, night: bool) -> void:
 func show_star() -> void:
 	_show_time = 0.0
 
+## 雪地滑倒：脚下打滑后仰 → 坐在雪里双手撑地 → 前倾撑起身站起来。
+## k 为 0~1 的进度，叠加在当前姿态之上，居民和小橘共用。
+static func fall_overlay(k:float,hips:Node3D,chest:Node3D,neck:Node3D,shoulders:Array,elbows:Array,thighs:Array,knees:Array,feet:Array) -> void:
+	var down := smoothstep(0.03,0.22,k)*(1.0-smoothstep(0.62,0.94,k))
+	var rise := smoothstep(0.55,0.75,k)*(1.0-smoothstep(0.82,1.0,k))
+	var slip := smoothstep(0.0,0.08,k)*(1.0-smoothstep(0.12,0.3,k))
+	hips.position.y -= 0.66*down
+	hips.position.z -= 0.12*down
+	var w := maxf(down,rise)
+	var blend := func(node:Node3D,target:Vector3,amount:float):
+		node.quaternion = node.quaternion.slerp(Quaternion.from_euler(target),clampf(amount,0.,1.))
+	blend.call(chest,Vector3(-0.32*down+0.62*rise-0.25*slip,0,0),w+slip)
+	blend.call(neck,Vector3(0.3*down-0.2*rise+0.25*slip,0,0),w+slip)
+	for j in 2:
+		var side := -1.0 if j==0 else 1.0
+		blend.call(thighs[j],Vector3(-1.42+0.9*rise-0.6*slip,0,side*0.12),w+slip)
+		blend.call(knees[j],Vector3(0.32+1.25*rise,0,0),w)
+		blend.call(feet[j],Vector3(-0.25,0,0),w)
+		blend.call(shoulders[j],Vector3(0.75*down-0.5*rise-0.9*slip,0,side*(0.38+0.5*slip)),w+slip)
+		blend.call(elbows[j],Vector3(-0.15-0.5*rise,0,0),w)
+
 static func _pulse(t: float, length: float) -> float:
 	return smoothstep(0,.57,t)*(1.0-smoothstep(length-.68,length,t))
 
@@ -609,6 +632,8 @@ func pose(t: float, dt: float, speed: float, activity: String, talking: bool) ->
 				_tool.rotate_z(-.29+.19*work*sin(3.71*u))
 			elif _id==7:
 				_tool.rotate_x(-.22*work)
+	if tumble>=0.:
+		fall_overlay(tumble,_hips,_chest,_neck,_shoulders,_elbows,_thighs,_knees,_feet)
 	if _rig:
 		_rig.sync()
 	if _pendant:

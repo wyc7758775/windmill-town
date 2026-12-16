@@ -50,8 +50,9 @@ func enter(id: int, boxes: Array=[]) -> void:
 	_furniture.clear()
 	if id < 0:
 		return
-	if id>=60 and id<66:
+	if id>=60 and id<70 and id!=66:
 		_furniture.assign([
+			Rect2(4.02,-0.46,0.8,1.5),
 			Rect2(-2.155,-4.393,4.31,1.25),
 			Rect2(2.761,-4.07,2.0,3.60),
 			Rect2(-4.855,-4.375,1.95,0.75),
@@ -110,7 +111,7 @@ func _open(p: Vector2, outdoors: bool, extra: float=0.0) -> bool:
 	if not outdoors:
 		if absf(p.x)>4.75 or absf(p.y)>4.22 or (_room<=5 and p.y < -1.75):
 			return false
-		if _room>=60 and _room<66 and p.distance_to(Vector2(3.723,1.632))<0.8+distance:
+		if _room>=60 and _room<70 and _room!=66 and p.distance_to(Vector2(3.723,1.632))<0.8+distance:
 			return false
 		for box in _furniture:
 			if box.grow(distance).has_point(p):

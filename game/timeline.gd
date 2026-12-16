@@ -7,7 +7,7 @@ const WEEK := ["周一","周二","周三","周四","周五","周六","周日"]
 const START := 360
 const END := 1560
 const PLAZA := Vector2(0,8.2)
-const DAYS := [3,47,14,52,64,9,92,105,83]
+const DAYS := [3,47,14,52,64,9,92,105,83,31,70,98,20]
 const MAIL := {5:"旧站来信",113:"修铃摊来信",225:"纪念册来信"}
 # Each fair uses a pair of hosts. Talk to both at the square before joining the finale.
 # annual day -> name, opening, closing, hosts, two activities, finale, souvenir
@@ -32,7 +32,7 @@ const CLUBS := [
 	["花田调色",Vector2(7.9,17.7),2,5,"调出麦穗的颜色","采集花瓣做染料"],
 	["桥畔观星",Vector2(12.8,-9.6),3,7,"推算星星的位置","校对怀表走时"]
 ]
-const STORY_SPOTS := [Vector2(1.65,19),Vector2(-25.7,7.52),Vector2(7.9,17.7),Vector2(8.3,-9.4),Vector2(1.65,19),Vector2(-12,25.8),Vector2(27.7,10.9),Vector2(7.9,2.4),Vector2(0,8.2)]
+const STORY_SPOTS := [Vector2(1.65,19),Vector2(-25.7,7.52),Vector2(7.9,17.7),Vector2(8.3,-9.4),Vector2(1.65,19),Vector2(-12,25.8),Vector2(27.7,10.9),Vector2(7.9,2.4),Vector2(0,8.2),Vector2(-18.34,-14.62),Vector2(-7.33,5.56),Vector2(-4.7,21.62),Vector2(-4.7,21.62)]
 var day:=1
 var seen:Dictionary={}
 var active:Dictionary={}
@@ -138,13 +138,17 @@ func plan(roster:Array,life,m:int,night:bool,heavy:bool):
 		r.outing={}
 		r.mood="手头有点紧" if r.wallet<r.expense else r.disposition
 	var f:=fair(day)
+	var folk:Array=[]
+	for i in roster.size():
+		if roster[i].kind!="bat":folk.append(i)
 	if is_fair(day,m):
-		for i in 8:
-			var angle:=TAU*i/8.
+		for n in folk.size():
+			var i:int=folk[n]
+			var angle:=TAU*n/float(folk.size())
 			var action:String=f[0]+" · 和街坊逛集市"
 			if i==f[3]:action=f[5]
 			elif i==f[4]:action=f[6]
-			_place(roster,i,PLAZA+Vector2(sin(angle),cos(angle))*2.32,action,"festival")
+			_place(roster,i,PLAZA+Vector2(sin(angle),cos(angle))*(2.32+.5*(n%2)),action,"festival")
 		return
 	if m>=780 and m<900 and f.is_empty() and not night:
 		var c:=club(day)
@@ -152,16 +156,16 @@ func plan(roster:Array,life,m:int,night:bool,heavy:bool):
 		for n in 2:
 			_place(roster,c[n+2],site+Vector2(.69*(n*2-1),0),c[n+4]+("（避雪）" if heavy else ""),"club"+str(heavy))
 	if m>=600 and m<675 and not night:
-		for i in 8:
+		for i in folk:
 			var r:Dictionary=roster[i]
 			if i==4 and day>=113:
 				_place(roster,i,Vector2(2.1,19),"在旧站摆摊修铃","bells")
 			elif float(r.wallet)<float(r.expense)*1.5:
-				_place(roster,i,Vector2(-7.38+i*.28,5.45),"到杂货铺找零工","job")
-	if m>=930 and m<1030 and not night and born(day) in range(8):
+				_place(roster,i,Vector2(-7.38+(i%9)*.28,5.45),"到杂货铺找零工","job")
+	if m>=930 and m<1030 and not night and born(day)>=0 and born(day)<roster.size() and roster[born(day)].kind!="bat":
 		var who:=born(day)
 		var friend:=-1
-		for j in 8:
+		for j in folk:
 			if j!=who and (friend<0 or life.affinity(who,j)>life.affinity(who,friend)):friend=j
 		_place(roster,who,PLAZA+Vector2(-.7,0),"过生日，等朋友来","birthday")
 		_place(roster,friend,PLAZA+Vector2(.7,0),"给"+roster[who].name+"庆生","party")

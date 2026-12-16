@@ -1,8 +1,12 @@
 extends RefCounted
 
 # 所有平面坐标按 (x, z) 保存。每个家庭的成员共享地址，抵达点各自留出空间。
-const PACE := [1.78, 1.35, 1.53, 1.62, 1.31, 1.38, 1.09, 1.17]
 var people: Array
+# Society 持有居民对象（Resident）、住宅（Home）和营业场所（Workplace）；
+# 每位居民自己决定饭点回家、上班、打烊，Life 负责走路、避让和社交。
+var society
+var heavy_snow := false
+var door_of: Callable
 # 居民的关系、会面和偏好是运行时状态。财政原始数据统一存放在 residents.json，
 # 由 game/economy.gd 负责结算，Life 只读取，不复制一套钱包。
 var relation_graph: Array[Dictionary] = []
@@ -53,6 +57,9 @@ func setup(roster: Array, homes: Array, pathfind: Callable, valid: Callable) -> 
 		r.reply = ""
 		r.home = -1
 		r.door = r.pos
+		r.idx = i
+		r.enter = ""
+		r.inside = ""
 		for index in homes.size():
 			var h: Dictionary = homes[index]
 			if not h.members.has(i) and not h.members.has(float(i)):
@@ -62,8 +69,35 @@ func setup(roster: Array, homes: Array, pathfind: Callable, valid: Callable) -> 
 			if int(r.partner) >= 0:
 				door.y += -0.59 if i < int(r.partner) else 0.59
 			r.door = _nearest(door,door)
+			# 清晨六点大家都在家里做早饭
+			if r.kind != "bat":
+				r.pos = r.door
+				r.target = r.door
 			break
 	_init_social_records()
+
+## 读档或开局时，把正在上班/在家吃饭的居民直接放到对应地点，避免开门时店里没人。
+func place_now(minute: int) -> void:
+	if not society:
+		return
+	for i in people.size():
+		var r: Dictionary = people[i]
+		if r.kind == "bat" or i >= society.residents.size():
+			continue
+		var choice: Dictionary = society.residents[i].decide(minute,door_of)
+		var enter: String = choice.get("enter","")
+		if enter.is_empty():
+			continue
+		var at: Vector2 = r.door if enter == "home" else _nearest(choice.point,r.pos)
+		r.pos = at
+		r.target = at
+		r.route = PackedVector2Array()
+		r.stop = str(choice.key)
+		r.enter = enter
+		r.inside = choice.get("inside","")
+		r.activity = r.inside
+		r.atHome = enter == "home"
+		r.atWork = enter == "work"
 
 func _init_social_records() -> void:
 	_day = 1
@@ -278,12 +312,17 @@ func _plan(r: Dictionary, key: String, point: Vector2, action: String) -> void:
 	if key == r.stop:
 		return
 	r.stop = key
+	# 换了计划就从屋里/店里出来（人就站在门口）
+	r.atWork = false
+	if r.phase == "day":
+		r.atHome = false
 	r.target = _nearest(point,r.pos)
 	r.route = _route(r.pos,r.target)
 	r.activity = action
 	r.reply = ""
 
 func _schedule(r: Dictionary, minute: int, snow: bool, night: bool) -> void:
+	var i := int(r.get("idx",-1))
 	var out:Dictionary = r.get("outing",{})
 	var invited:bool = str(out.get("key","")).begins_with("story")
 	if night and not invited:
@@ -312,8 +351,17 @@ func _schedule(r: Dictionary, minute: int, snow: bool, night: bool) -> void:
 		r.stop = ""
 	var outing:Dictionary=r.get("outing",{})
 	if outing.get("point") is Vector2:
+		r.enter = ""
 		_plan(r,str(outing.key),outing.point,str(outing.action))
 		return
+	if society and i>=0 and i<society.residents.size():
+		var choice:Dictionary = society.residents[i].decide(minute,door_of)
+		if not choice.is_empty():
+			r.enter = choice.get("enter","")
+			r.inside = choice.get("inside","")
+			_plan(r,str(choice.key),choice.point,str(choice.action))
+			return
+	r.enter = ""
 	var slot := 0
 	for n in range(1,r.schedule.size()):
 		if int(r.schedule[n][0]) > minute:
@@ -335,8 +383,33 @@ func _face(r: Dictionary, point: Vector2, dt: float) -> void:
 	if dir.length_squared() > 0.0001:
 		r.yaw = lerp_angle(float(r.yaw),atan2(dir.x,dir.y),1.0-exp(-8.0*dt))
 
+const FALL_TIME := 2.6
+
+func _tumble(r: Dictionary) -> void:
+	r.fall = FALL_TIME
+	r.speed = 0.0
+	r.before_fall = r.activity
+	r.activity = "在雪地上滑了一跤"
+	var hurt := 2.0+maxf(0.,float(r.get("age",30))-20.)/12.
+	r.health = clampf(float(r.get("health",90.))-hurt,0.,100.)
+	_remember("%s在雪地上摔了一跤，健康 -%.0f"%[r.name,hurt])
+	if society and int(r.get("idx",-1))>=0:
+		society.residents[int(r.idx)].mind.remember(_day,0,"在雪地上摔了一跤，健康掉了 %.0f"%hurt)
+
 func _arrive(r: Dictionary, dt: float) -> void:
 	r.speed = move_toward(float(r.speed),0.0,7.0*dt)
+	if r.phase == "day" and r.get("enter","") == "home" and r.home >= 0:
+		if not r.atHome:
+			r.atHome = true
+			r.activity = r.get("inside","在家")
+			if str(r.stop).begins_with("meal") and society:
+				society.residents[int(r.idx)].eat(str(r.stop).substr(4))
+		return
+	if r.phase == "day" and r.get("enter","") == "work":
+		if not r.get("atWork",false):
+			r.atWork = true
+			r.activity = r.get("inside","在店里忙")
+		return
 	if r.phase == "return":
 		r.phase = "rest"
 		r.sheltered = r.kind == "prince"
@@ -363,15 +436,17 @@ func _walk(r: Dictionary, i: int, dt: float, hero: Vector2, snow: bool) -> void:
 		return
 	var next: Vector2 = path[0]
 	_face(r,next,dt)
-	var pace: float = PACE[i] * (0.85 if snow else 1.0)
+	var health := float(r.get("health",90.))
+	var pace: float = float(r.get("pace",1.4)) * (0.85 if snow else 1.0) * lerpf(0.78,1.0,health/100.)
 	if r.phase == "return" and int(r.partner) >= 0:
 		var mate: Dictionary = people[r.partner]
-		pace = minf(pace,PACE[int(r.partner)] * (0.85 if snow else 1.0))
+		pace = minf(pace,float(people[int(r.partner)].get("pace",1.4)) * (0.85 if snow else 1.0))
 		# 走快的那位会等老伴跟上，绕开障碍的那位继续走。
 		if pos.distance_to(mate.pos) > 1.9 and pos.distance_to(r.door)+0.25 < Vector2(mate.pos).distance_to(mate.door):
 			pace *= 0.36
 	# 年轻居民路远时小跑赶路，快到时放慢成步行；老人始终步行。
-	if i < 6 and not (r.phase == "return" and int(r.partner) >= 0):
+	# 雪天路滑，谁都不跑
+	if not snow and int(r.get("age",30)) < 50 and not (r.phase == "return" and int(r.partner) >= 0):
 		var left := pos.distance_to(next)
 		for k in range(1,path.size()):
 			left += path[k-1].distance_to(path[k])
@@ -386,6 +461,11 @@ func _walk(r: Dictionary, i: int, dt: float, hero: Vector2, snow: bool) -> void:
 	if path.size() == 1:
 		pace = minf(pace, sqrt(7.0*pos.distance_to(next)))
 	r.speed = move_toward(float(r.speed),pace,dt*4.6)
+	# 雪地随机摔跤：年龄、健康和速度决定概率（Resident.fall_risk）
+	if snow and society and float(r.speed) > 0.3 and i < society.residents.size():
+		if randf() < society.residents[i].fall_risk(heavy_snow,float(r.speed))*dt:
+			_tumble(r)
+			return
 	var motion := pos.move_toward(next,dt*float(r.speed))
 	var closest := pos.distance_to(hero)
 	var obstacle := hero
@@ -421,6 +501,15 @@ func advance(dt: float, minute: int, season: String, night: bool, hero: Vector2,
 	for i in people.size():
 		var r: Dictionary = people[i]
 		if r.kind == "bat":
+			continue
+		if float(r.get("fall",0.)) > 0.:
+			r.fall = maxf(0.,float(r.fall)-dt)
+			r.speed = 0.0
+			if r.fall <= 0.:
+				r.activity = r.get("before_fall",r.activity)
+			continue
+		if r.atHome and r.phase == "day" or r.get("atWork",false):
+			_schedule(r,minute,snow,night)
 			continue
 		if not _outside_valid.call(r.pos):
 			r.pos = _nearest(r.pos,r.door)

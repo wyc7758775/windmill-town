@@ -10,6 +10,9 @@ const Economy = preload("res://game/economy.gd")
 const Stories = preload("res://game/heart_stories.gd")
 const Fair = preload("res://world/season_fair.gd")
 const Preferences = preload("res://game/preferences.gd")
+const Society = preload("res://game/society/society.gd")
+const Workplace = preload("res://game/society/workplace.gd")
+const LocalVoice = preload("res://game/society/local_voice.gd")
 const SHOPS = ["山风磨坊","麦香面包店","四季杂货铺","麦田育苗房","云朵咖啡馆","星光邮局"]
 const HOSTS = ["老卡","米娅","阿婆","老威廉","阿露","林叔"]
 const GIFTS = ["麦香面粉","栗子面包","果蔬篮","小麦苗","手冲咖啡","邮戳明信片"]
@@ -30,6 +33,13 @@ const NOTES = ["第一杯咖啡的香气，留给路过的小橘。","再忙也�
 @onready var houses=$Outdoors/Homes
 var nav:=Paths.new()
 var life:=Life.new()
+var society:=Society.new()
+## 居民开口说话的接口；接入大模型时替换成 Voice 的子类即可
+var voice=LocalVoice.new()
+## 小橘的健康值：雪地摔跤会下降，回床上睡一觉恢复
+var health:=100.
+var tumble:=0.
+var glide:=0.
 var timeline:=Timeline.new()
 var economy:=Economy.new()
 var fairground:=Fair.new()
@@ -108,7 +118,9 @@ func _ready():
 		var r:=Folk.new()
 		r.name=residents[i].name
 		$Residents.add_child(r)
-		r.build(i)
+		var look:Dictionary=residents[i].get("look",{})
+		if look.has("shop"):r.build_shop(int(look.shop),bool(look.get("guest",false)))
+		else:r.build(i)
 		people.append(r)
 	add_child(gear)
 	gear.bind_joints(hero.feet,hero.hands)
@@ -152,7 +164,7 @@ func _sound(key:String):
 
 func _save():
 	var cfg:=ConfigFile.new()
-	var data:={"pos":p,"place":place,"day":day,"minute":minute,"score":score,"progress":progress,"bag":inventory,"record":record,"season":season,"snow":snow,"night":light,"phase":phase,"pieces":pieces,"visit":visit,"bat_site":bat_site,"music":music,"order":order,"drink":drink,"social":life.social_state()}
+	var data:={"pos":p,"place":place,"day":day,"minute":minute,"score":score,"progress":progress,"bag":inventory,"record":record,"season":season,"snow":snow,"night":light,"phase":phase,"pieces":pieces,"visit":visit,"bat_site":bat_site,"music":music,"order":order,"drink":drink,"social":life.social_state(),"health":health,"minds":society.snapshot(),"folk_health":residents.map(func(r):return r.get("health",90.))}
 	data.calendar=timeline.snapshot()
 	data.economy=economy.snapshot()
 	data.season_override=season_override
@@ -190,8 +202,16 @@ func _restore(slot:int):
 	$Music.playing=music and audio.has("bgm")
 	residents=_read("residents")
 	Preferences.setup(residents)
+	var saved_health:Array=state.get("folk_health",[])
+	for i in mini(saved_health.size(),residents.size()):residents[i].health=float(saved_health[i])
+	health=float(state.get("health",100.))
+	society.setup(residents,homes)
+	life.society=society
+	life.door_of=_goal
 	life.setup(residents,homes,nav.pathfind,nav.valid)
 	life.restore_social_state(state.get("social",{}))
+	life.place_now(int(minute))
+	society.restore(state.get("minds",[]))
 	life.set_day(day)
 	timeline.setup(residents,day,state.get("calendar",{}))
 	economy.setup(residents,state.get("economy",{}))
@@ -277,6 +297,10 @@ func _enter(id:int,at:Vector2):
 		room=Room.new()
 		add_child(room)
 		room.hero=hero
+		if id<6:
+			var owner:=society.owner_of(id)
+			var look:Dictionary=residents[owner].get("look",{}) if owner>=0 else {}
+			room.keeper_look={"shop":int(look.shop)} if look.has("shop") else ({"id":owner} if owner>=0 else {})
 		room.build(id,town)
 		boxes=room.boxes(id)
 		if id>=60: houses.furnish(room,id)
@@ -334,6 +358,8 @@ func _arrive(id:int):
 	elif id==66:
 		if residents[4].sheltered:_talk(4)
 		else:hud.chat("旧站长椅","星铃把毯子叠得整整齐齐，碗里压着一张没写地址的信。",[["去找星铃",_meet.bind(4)]])
+	elif id<6 and not society.is_open(id,int(minute)):
+		hud.chat(SHOPS[id],society.status(id,int(minute),residents),[["好的",hud.close]])
 	elif id>=60 or id==25 or id<6:
 		_enter(id,Vector2(0,2.48))
 		_sound("arrive")
@@ -354,7 +380,7 @@ func _arrive(id:int):
 	elif id==56:_leave()
 	elif id==57:_accept()
 	elif id==59:_activity()
-	elif id>=10 and id<19:_talk(id-10)
+	elif id>=10 and id<10+residents.size():_talk(id-10)
 
 func _job_step()->int:
 	if place<0 or place>=6:return -1
@@ -364,7 +390,7 @@ func _job_step()->int:
 func _accept():
 	if place<0 or place>=6:return
 	if progress[place]>=jobs.orders[place].size():
-		hud.chat(HOSTS[place],"今天多亏了你，明早再来坐坐吧。",[["明天见",hud.close]])
+		hud.chat(_host(place),"今天多亏了你，明早再来坐坐吧。",[["明天见",hud.close]])
 		return
 	var visitor:Array=jobs.visitors[place]
 	hud.chat(visitor[0],visitor[1],[["我来帮忙",_start_job],["等会儿再来",hud.close]])
@@ -400,6 +426,9 @@ func _finish_job():
 
 func _coffee(id:int):
 	yaw=PI
+	if id==50 and order<=0. and not society.is_open(Society.KIOSK,int(minute)):
+		hud.chat("瑞幸花园店",society.status(Society.KIOSK,int(minute),residents),[["好的",hud.close]])
+		return
 	if id==51:
 		var note:=_open_mail()
 		hud.chat("银杏邮筒 · 给小橘",note,[["收好信",hud.close]])
@@ -474,7 +503,7 @@ func _reward():
 
 func _guest_here(i:int)->bool:
 	var r:Dictionary=residents[i]
-	if r.hidden:return false
+	if r.hidden or r.get("atWork",false):return false
 	if r.atHome:return place==int(homes[r.home].id)
 	return place<0
 
@@ -527,26 +556,57 @@ func _talk(i:int):
 			hud.chat("暮暮","风把斗篷上的月光吹散了，能帮我收回那三片吗？",[["一起去找",_start_search],["聊聊近况",_friend_menu.bind(i)],["一会儿来",hud.close]])
 		else:hud.chat("暮暮","还差 %d 片，顺着金色的光就能找到。"%pieces.size(),[["去找下一片",_travel.bind(100+pieces[0])],["聊聊近况",_friend_menu.bind(i)]])
 		return
-	var opts:Array=[]
-	for pair in r.choices:opts.append([pair[0],_answer.bind(i,pair[1])])
-	opts.append(["送礼 · 约见",_friend_menu.bind(i)])
-	var line:String=r.lines[2*int(season=="winter")+int(night)]
-	if r.get("reply","")!="":line=r.reply
-	if r.atHome:line=r.get("arrival",line)
-	if Timeline.born(day)==i and not timeline.has("gift",i):line="今天是我的生日。你也记得呀！"+line
-	elif timeline.memories.has(str(i)) and timeline.mark("recall",i):
-		line="上次你送的"+timeline.memories[str(i)].item+"，我还记得。"+line
-	hud.chat(r.name+" · "+life.player_relationship(i),line,opts)
+	var kind:="arrival" if r.atHome else ("reunion" if str(r.get("reply",""))==str(r.get("reunion","")) and r.get("reply","")!="" else "greet")
+	if i<society.residents.size():society.residents[i].mind.chatted()
+	voice.speak(_voice_context(i,{"type":kind}),func(reply:Dictionary):
+		if focus!=i:return
+		var line:String=str(reply.get("line",""))
+		if Timeline.born(day)==i and not timeline.has("gift",i):line="今天是我的生日。你也记得呀！"+line
+		elif timeline.memories.has(str(i)) and timeline.mark("recall",i):
+			line="上次你送的"+timeline.memories[str(i)].item+"，我还记得。"+line
+		var opts:Array=[]
+		for q in reply.get("choices",[]):opts.append([str(q),_answer.bind(i,str(q))])
+		opts.append(["送礼 · 约见",_friend_menu.bind(i)])
+		hud.chat(r.name+" · "+life.player_relationship(i),line,opts))
 
-func _answer(i:int,text:String):
+func _answer(i:int,question:String):
 	if i==4:people[i].show_star()
-	hud.chat(residents[i].name,text,[["再聊两句",_talk.bind(i)],["回头见",hud.close]])
+	voice.speak(_voice_context(i,{"type":"answer","question":question}),func(reply:Dictionary):
+		hud.chat(residents[i].name,str(reply.get("line","")),[["再聊两句",_talk.bind(i)],["回头见",hud.close]]))
+
+## 交给对话层（本地兜底或大模型）的完整上下文，字段说明见 game/society/voice.gd
+func _voice_context(i:int,situation:Dictionary)->Dictionary:
+	var r:Dictionary=residents[i]
+	var agent=society.residents[i] if i<society.residents.size() else null
+	var work=society.workplace(int(r.get("work",-1)))
+	var house:Dictionary=homes[r.home] if r.home>=0 else {}
+	var near:=_neighbors(i)
+	var neighbors:Array=[]
+	for j in near.slice(0,2):neighbors.append({"name":residents[j].name,"bond":_bond(i,j),"affinity":life.affinity(i,j)})
+	return {
+		"speaker":{"name":r.name,"age":r.get("age",0),"gender":r.get("gender",""),"job":r.job,"role":r.get("role",""),
+			"trait":r.trait,"wish":r.wish,"likes":r.likes,"dislikes":r.dislikes,"favorite":r.get("favorite",""),
+			"home":house.get("name","无家可归"),"workplace":work.name if work else "",
+			"partner":residents[r.partner].name if int(r.partner)>=0 else ""},
+		"state":{"activity":r.activity,"motive":agent.motive(int(minute)) if agent else "","needs":agent.needs() if agent else {},
+			"health":r.get("health",90.),"mood":r.get("mood",""),"wallet":r.wallet,"expense":r.expense,
+			"location":"家里" if r.atHome else ("店里" if r.get("atWork",false) else "镇上")},
+		"relation":{"level":life.player_relationship(i),"affinity":life.player_affinity(i),"gifts_this_week":timeline.gift_count(i)},
+		"neighbors":neighbors,
+		"world":{"day":day,"date":Timeline.today(day),"minute":int(minute),"season":season,"snow":snow,"night":night,
+			"fair":Timeline.fair(day)[0] if not Timeline.fair(day).is_empty() else ""},
+		"memory":agent.mind.recent() if agent else [],
+		"situation":situation,
+		"samples":{"lines":r.get("lines",[]),"choices":r.get("choices",[])}}
 
 func _new_day():
 	_settle(Timeline.END)
+	society.new_day()
+	health=minf(100.,health+30.)
 	timeline.next_day(life)
 	day=timeline.day
 	minute=float(Timeline.START)
+	life.place_now(int(minute))
 	season=Timeline.season_on(day) if season_override.is_empty() else season_override
 	economy.begin_day(day,season)
 	_settle(int(minute))
@@ -583,9 +643,13 @@ func _bond(i:int,j:int)->String:
 		return "妻子" if residents[j].gender=="女" else "丈夫"
 	return life.relationship(i,j)
 
+func _host(id:int)->String:
+	var owner:=society.owner_of(id)
+	return residents[owner].name if owner>=0 else SHOPS[id]
+
 func _profile(i:int):
 	var r:Dictionary=residents[i]
-	var home:Dictionary=homes[r.home]
+	var home:Dictionary=homes[r.home] if r.home>=0 else homes[6]
 	var book:Dictionary=economy.ledger(i)
 	var near:=_neighbors(i)
 	var bonds:=PackedStringArray()
@@ -600,6 +664,8 @@ func _profile(i:int):
 		"可约见 · "+scene.title if not scene.is_empty() else life.next_friendship(i),
 		"生日　%s　·　心情　%s"%[timeline.birthday(i),r.mood],
 		address,
+		"职业　%s　·　%s%s"%[r.job,r.get("role",""),"　·　"+society.workplace(int(r.get("work",-1))).name if society.workplace(int(r.get("work",-1))) else ""],
+		"健康　%.0f / 100"%float(r.get("health",90.)),
 		"此刻　"+("白天休息，入夜来访" if r.hidden else r.activity),
 		"",
 		"性格　"+r.trait,
@@ -751,7 +817,7 @@ func command(key:String):
 	match key:
 		"map":_map()
 		"calendar":_calendar()
-		"bag":hud.panel("小橘的背包","小镇积分 %d　·　最长锦鲤 %d 厘米\n\n%s"%[score,record,"\n".join(inventory) if inventory else "还没有收集物品，去看看居民们的委托吧。"],[["查看委托",_journal]])
+		"bag":hud.panel("小橘的背包","小镇积分 %d　·　最长锦鲤 %d 厘米　·　健康 %.0f\n\n%s"%[score,record,health,"\n".join(inventory) if inventory else "还没有收集物品，去看看居民们的委托吧。"],[["查看委托",_journal]])
 		"jobs":_journal()
 		"roster":_roster()
 		"help":_help()
@@ -782,10 +848,29 @@ func _mode(fast:bool)->String:
 	if nav.lake(p) and not _pier(p):return "skate" if season=="winter" else "boat"
 	if nav.river(p) and season=="winter":return "skate"
 	if fast:return "ski" if season=="winter" else "board"
+	# 松开加速键后仍靠惯性滑行，速度降下来才换回走路
+	if season=="winter" and ride=="ski" and glide>1.3:return "ski"
 	return "walk"
+
+const SKI_MAX := 8.2
+const SKI_PUSH := 1.7
+const FALL_TIME := 2.6
+
+func _hero_fall(reason:String):
+	tumble=FALL_TIME
+	velocity=Vector2.ZERO
+	glide=0.
+	_cancel()
+	var hurt:=3.+(100.-health)/40.
+	health=maxf(0.,health-hurt)
+	hud.toast("%s，健康 -%.0f（现在 %.0f）"%[reason,hurt,health])
 
 func _move(dt:float):
 	hold_door=maxf(0.,hold_door-dt)
+	if tumble>0.:
+		tumble=maxf(0.,tumble-dt)
+		velocity=Vector2.ZERO
+		return
 	var stick:Vector2=hud.stick
 	stick.x+=int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
 	stick.y+=int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
@@ -817,10 +902,36 @@ func _move(dt:float):
 		if p.distance_squared_to(route[0])<.0001:
 			p=route[0]
 			route.remove_at(0)
+	elif ride=="ski":
+		# 滑雪有惯性：蹬雪慢慢加速到最高速，速度越快转向越迟钝，急转会掉速。
+		var s:=velocity.length()
+		var heading:=velocity/s if s>.05 else Vector2(sin(yaw),cos(yaw))
+		var carve:=0.
+		if manual:
+			var want:=stick.normalized()
+			carve=heading.angle_to(want)
+			var rate:=lerpf(3.4,1.0,clampf(s/SKI_MAX,0.,1.))
+			heading=heading.rotated(clampf(carve,-rate*dt,rate*dt))
+			if fast:s=move_toward(s,SKI_MAX,SKI_PUSH*(1.-.6*s/SKI_MAX)*dt)
+			s-=absf(carve)*1.4*dt
+		s=move_toward(maxf(s,0.),0.,(0.45 if fast else 1.5)*dt)
+		velocity=heading*s
+		var before_move:=p
+		p=nav.move(p,velocity*dt)
+		glide=s
+		if s>5.5 and absf(carve)>1.3 and randf()<.9*dt:
+			_hero_fall("转得太急，小橘摔在雪里了")
+		elif s>4. and p.distance_to(before_move)<s*dt*.25:
+			_hero_fall("一头撞上了障碍，小橘摔倒了")
 	else:
 		velocity=velocity.move_toward(stick*speed,dt*accel)
 		if fish>=0.:velocity=Vector2.ZERO
 		p=nav.move(p,velocity*dt)
+		glide=0.
+		# 雪天走路偶尔会滑一跤；小橘年纪小，概率很低，健康差时更容易摔。
+		if season=="winter" and not room and velocity.length()>1.:
+			var risk:=0.00035*(1.+(100.-health)/45.)*clampf(velocity.length()/1.8,.5,2.)*(1.5 if snow=="heavy" else 1.)
+			if randf()<risk*dt:_hero_fall("雪地太滑，小橘摔了一跤")
 	velocity=(p-start)/maxf(.00001,dt)
 	if velocity.length_squared()>.005:
 		yaw=lerp_angle(yaw,atan2(velocity.x,velocity.y),1.-exp(-dt*(7. if ride=="boat" else 14.)))
@@ -853,6 +964,7 @@ func _tick(dt:float):
 		_new_day()
 		return
 	if before!=int(minute):
+		society.tick(int(minute),season=="winter")
 		_settle(int(minute))
 		if light=="auto" and before<Timeline.sunset(day) and minute>=Timeline.sunset(day):_change(false)
 		else:_update_schedule()
@@ -860,8 +972,16 @@ func _tick(dt:float):
 		var f:=Timeline.fair(day)
 		if not f.is_empty() and int(minute)==f[1]:hud.toast(f[0]+"开场啦，按 C 查看日历。")
 	_visit_tick(dt)
-	var waiting:=dest-10 if dest>=10 and dest<=18 else focus
-	var sleeping:=night and not _at_fair()
+	var waiting:=dest-10 if dest>=10 and dest<10+residents.size() else focus
+	# 21:00 全镇打烊回家；天黑只影响灯光，不再提前赶人回家。
+	var sleeping:=minute>=Workplace.CLOSE and not _at_fair()
+	life.heavy_snow=snow=="heavy"
+	society.refresh_duty()
+	var kiosk=society.workplace(Society.KIOSK)
+	street.set_staff(kiosk.on_duty.size() if kiosk.in_hours(int(minute)) else 0)
+	if place>=0 and place<6 and work<=0. and not society.is_open(place,int(minute)):
+		hud.toast(society.status(place,int(minute),residents))
+		_leave()
 	life.advance(dt,int(minute),season,sleeping,p if not room else Vector2(999.,999.),waiting)
 	_check_odd_jobs()
 	pet=maxf(0.,pet-dt)
@@ -918,6 +1038,7 @@ func _present(dt:float):
 	gear.rotation.y=yaw
 	kitty.position=gear.to_global(Vector3(0,.385,.83)) if ride=="boat" else xyz(k.pos,_height(k.pos))
 	kitty.rotation.y=yaw+.28 if ride=="boat" else k.yaw
+	hero.tumble=1.-tumble/FALL_TIME if tumble>0. else -1.
 	hero.pose(elapsed,dt,speed,ride,kitty.global_position,pet,1. if carrying or work>0. or brew>0. else 0.,focus>=0)
 	kitty.pose(elapsed,dt,0. if idle else k.speed,k.mood,pet,hero.global_position)
 	gear.advance(elapsed,dt,ride,speed,hero.phase,fish/maxf(.01,bite) if fish>=0. else -1.)
@@ -926,11 +1047,17 @@ func _present(dt:float):
 		var r:Dictionary=residents[i]
 		n.visible=_guest_here(i)
 		if not n.visible:continue
+		var cooking:=false
 		if r.atHome:
-			n.position=Vector3(-1.22 if i in [1,6] else 1.22,0,-.48)
+			var house=society.homes[r.home]
+			var spot:Vector2=house.spot(i,str(r.activity)) if house.has_kitchen else Vector2(-1.22,-.48)
+			cooking=spot==house.KITCHEN and focus!=i
+			n.position=Vector3(spot.x,0,spot.y)
 		else:n.position=xyz(r.pos,_height(r.pos))
 		var off:=p-flat(n.position)
 		var face:float=atan2(off.x,off.y) if (focus==i and not r.sheltered) or r.atHome else r.yaw
+		if cooking:face=PI*.5
+		n.tumble=1.-float(r.get("fall",0.))/life.FALL_TIME if float(r.get("fall",0.))>0. else -1.
 		n.rotation.y=lerp_angle(n.rotation.y,face,1.-exp(-dt*11.))
 		n.pose(elapsed,dt,0. if idle or r.atHome else r.speed,r.activity,focus==i or r.social_partner>=0)
 	if room:
@@ -998,7 +1125,7 @@ func _prompt(id:int)->String:
 	if id==59:return "赴约 · "+timeline.active.title if _at_story() else Timeline.fair(day)[0]
 	if id==66:return "看看旧站长椅"
 	if id>=60 or id==25 or id<6:return "进入"+_title(id)
-	if id<19:return "和"+residents[id-10].name+"聊聊"
+	if id<10+residents.size():return "和"+residents[id-10].name+"聊聊"
 	match id:
 		50:return "取"+drink if order>=5.65 else ("等待咖啡师" if order>0. else "点饮品")
 		51:return "取信"
@@ -1006,7 +1133,7 @@ func _prompt(id:int)->String:
 		54:return "上楼" if place==25 else "下楼"
 		55:return jobs.orders[place][_job_step()].label
 		56:return "出门"
-		57:return "和"+HOSTS[place]+"聊聊" if progress[place]>=0 else "询问客人的委托"
+		57:return "和"+_host(place)+"聊聊" if progress[place]>=0 else "询问客人的委托"
 		58:return "抛竿" if fish<0. else ("提竿！" if fish>=bite else "等鱼上钩…")
 	return ""
 
@@ -1277,12 +1404,13 @@ func _give(i:int,item:String):
 	inventory.erase(item)
 	economy.gift(i,item)
 	var reaction:=Preferences.gift_score(residents[i],item)
+	if i<society.residents.size():society.residents[i].mind.remember(day,int(minute),"小橘送了我"+item)
 	var birthday:=Timeline.born(day)==i
 	var points:=reaction*(3 if birthday else 1)
 	var previous:=life.player_affinity(i)
 	var after:=life.adjust_player_affinity(i,points,("生日礼物 · " if birthday else "收到")+item)
 	var line:="谢谢你特意带来"+item+"。"
-	if reaction==8:line=Preferences.REACTIONS[i]
+	if reaction==8 and i<Preferences.REACTIONS.size():line=Preferences.REACTIONS[i]
 	elif reaction<0:line="谢谢你的心意。其实，我不太喜欢"+item+"。下次陪我坐坐就好。"
 	elif reaction==5:line=item+"！你竟然记得我喜欢这个。"
 	if i==4 and item in ["热牛奶","栗子面包"]:

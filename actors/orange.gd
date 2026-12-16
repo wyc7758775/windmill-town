@@ -38,6 +38,7 @@ var start_lean := 0.0
 var ankle_locks := [Vector3.ZERO,Vector3.ZERO]
 var locked := [false,false]
 var cloth := StandardMaterial3D.new()
+var tumble := -1.0
 
 func _joint(parent:Node3D,key:String,pos:Vector3) -> Node3D:
 	return Forms._joint(parent,pos,key)
@@ -234,6 +235,8 @@ func pose(t:float,dt:float,speed:float,mode:String,kitty:Vector3,pet:float,work:
 				node.quaternion=node.quaternion.slerp(legs.get(pair[1]+n,Quaternion.IDENTITY),wr)
 	weight=wr
 	sprint=sr
+	if tumble>=0.:
+		Forms.fall_overlay(tumble,body,spine,neck,shoulders,forearms,thighs,knees,feet)
 	if rig:rig.sync()
 
 func _leg(i:int,s:float,mode:String,speed:float,length:float):
