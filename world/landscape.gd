@@ -10,7 +10,7 @@ const PALETTES := {
 	"spring":["b2d959","f5d293","ff9aa7","9dcf41","2f7d5b","5fa43a","5aa35a","6f9e95","9ab6cc","65ac3a","4c9437","ffced8"],
 	"summer":["97d85b","f0cd8c","70b943","88cb38","236f50","449449","4a9850","5f9488","8eaac4","499f45","34894a","bbdd54"],
 	"autumn":["e6b458","f8d192","ff8434","e9a436","4f7a4c","bd8037","a8763f","8f7d68","a3a9bf","c98535","c7541b","ffce4d"],
-	"winter":["e7f2f7","c5d9e5","d5ecff","dfebed","4f7f86","a4c6d1","598197","91afc4","fafbff","bbd9e4","749da6","fffafa"]
+	"winter":["f2efee","dcd5d2","d5ecff","dfebed","4f7f86","a4c6d1","598197","91afc4","fafbff","e9e7ec","749da6","fffafa"]
 }
 const GRASS_TINT := {"spring":Color(1,1,1),"summer":Color(.86,1.,.8),"autumn":Color(1.28,.9,.5),"winter":Color(1,1,1)}
 const WHEAT_TINT := {"spring":Color(.62,1.05,.42),"summer":Color(.95,1.,.62),"autumn":Color(1,1,1),"winter":Color(1,1,1)}
@@ -24,7 +24,10 @@ const LAKE := Vector2(10.7,-54)
 const ISLANDS := [Vector3(0,-53,3.4),Vector3(24,-60,4.5),Vector3(16,-43,2.7)]
 const MAP_CENTER := Vector2(64,48)
 const RESOLUTION := 12
-const SUN := Vector3(-.52,.61,.47)
+# 太阳与暮雪星愿一致：低悬在南面雪山之上，镜头朝北看时正好逆光。
+## 只做冬季时跳过只属于其他季节的低多边形点缀
+const WINTER_ONLY := true
+const SUN := Vector3(-.39,.216,-1.)
 const MOON := Vector3(.222,.291,-1)
 const WOOD := 0x894831
 const DARK := 0x3c3735
@@ -68,7 +71,7 @@ func build(town:Dictionary, homes:Array, clear:=Callable()) -> void:
 	_shapes_and_colors()
 	_weather()
 	_ground_cover(town.paths,homes)
-	_hills()
+	# _hills()  远山改由全景贴图提供
 	_trees(town.trees)
 	_plant_firs()
 	_vegetation()
@@ -112,7 +115,7 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 	_wheat.set_shader_parameter("tint",WHEAT_TINT.get(season,Color.WHITE))
 	_blades.set_shader_parameter("breeze",.34 if heavy else .18)
 	_wheat.set_shader_parameter("breeze",.34 if heavy else .18)
-	_sky_life.visible = not night and not heavy
+	_sky_life.visible = false  # 云已在全景贴图里
 	_petals.visible = season in ["spring","autumn"] and not snowing
 	_drift.set_shader_parameter("tint",Color("ffc1d0" if season == "spring" else "f29a3e"))
 	_colors[LAMP].albedo_color = Color("fff7c3" if night else "ffeac0")
@@ -122,18 +125,18 @@ func change(season:String,night:bool,snowfall:String,phase:int) -> void:
 		lamp.light_energy = 0.
 	var angle:float = PHASES[clampi(phase,0,6)]
 	var flux := .5+.5*cos(angle)
-	_screen.set_shader_parameter("night",night)
-	_screen.set_shader_parameter("phase",angle)
-	_screen.set_shader_parameter("haze",.95 if heavy else (.41 if snowing else 0.))
+	_screen.set_shader_parameter("dusk",.75 if night else (.35 if snowing else 0.))
+	_screen.set_shader_parameter("sundown",1. if night else 0.)
+	_screen.set_shader_parameter("lit",1. if night else 0.)
 	_sun.basis = Basis.looking_at(-(MOON if night else SUN).normalized(),Vector3.UP)
-	_sun.light_color = Color("9cbbf3" if night else ("fffbf4" if frost else "ffefc9"))
+	# 暮雪星愿的夕照：低角度暖金阳光 + 冷蓝天光托底，雪面一暖一冷才有层次。
+	_sun.light_color = Color("9cbbf3" if night else "ffc68f")
 	# 旧版是“暖阳 + 天空半球光”，阳光负责立体和阴影，环境光只托底；
-	# 环境光太强会把颜色冲成一片奶白。
-	# 能量预算：阳光 + 环境光 ≤ 1，正对太阳的面也只亮到材质本色。
-	_sun.light_energy = (.21+.21*flux) if night else (.6 if snowing else .72)
-	_env.ambient_light_color = Color("718fcb" if night else ("e4ecf4" if frost else "e8efff"))
-	_env.ambient_light_energy = (.20+.12*flux) if night else (.36 if frost else .3)
-	_env.fog_light_color = Color("14213c" if night else ("cadde6" if frost else "dce9f2"))
+	# 输出走 ACES 色调映射，高光会柔和收住，不再需要把能量压到 1 以内。
+	_sun.light_energy = (.21+.21*flux) if night else (1.15 if snowing else 1.75)
+	_env.ambient_light_color = Color("718fcb" if night else "a7b2c9")
+	_env.ambient_light_energy = (.20+.12*flux) if night else .5
+	_env.fog_light_color = Color("14213c" if night else "b7a9b4")
 	_env.fog_density = 1. if heavy else (.9 if snowing else (.82 if night else .5))
 	_env.fog_aerial_perspective = 0. if snowing or night else .4
 	_cloud.set_shader_parameter("dim",.86 if snowing else 1.)
@@ -285,9 +288,10 @@ func _flush() -> void:
 	_groups.clear()
 
 func _weather() -> void:
-	_screen.shader = preload("res://world/shaders/vault.gdshader")
-	_screen.set_shader_parameter("grain",_grain)
-	_screen.set_shader_parameter("disc",ImageTexture.create_from_image(preload("res://assets/lunar.res")))
+	# 远景是暮雪星愿的写实夕照雪山全景贴图，不再用程序天空和低多边形远山。
+	_screen.shader = preload("res://world/shaders/alpenglow.gdshader")
+	_screen.set_shader_parameter("atlas",preload("res://assets/textures/alpenglow.png"))
+	_screen.set_shader_parameter("sun_dir",SUN)
 	var sky := Sky.new()
 	sky.sky_material = _screen
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -302,8 +306,22 @@ func _weather() -> void:
 	_env.fog_depth_begin = 23.
 	_env.fog_depth_end = 92.
 	_env.fog_depth_curve = 1.
+	# 逆光方向的雾被太阳染成暖金，配合体积雾做出暮雪星愿那种光柱和空气感。
+	_env.fog_sun_scatter = .55
+	_env.volumetric_fog_enabled = true
+	_env.volumetric_fog_density = .012
+	_env.volumetric_fog_albedo = Color("f3dcc8")
+	_env.volumetric_fog_anisotropy = .72
+	_env.volumetric_fog_length = 80.
+	_env.volumetric_fog_sky_affect = 0.
 	_env.fog_aerial_perspective = .35
 	# 轻微提饱和与对比，抵消 Godot 线性输出的灰感。
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.tonemap_exposure = 1.
+	_env.glow_enabled = true
+	_env.glow_intensity = .55
+	_env.glow_bloom = .04
+	_env.glow_hdr_threshold = 1.2
 	_env.adjustment_enabled = true
 	_env.adjustment_saturation = 1.04
 	_env.adjustment_contrast = 1.05
@@ -556,7 +574,7 @@ func _trees(trees:Array) -> void:
 	for i in trees.size():
 		var a:Array = trees[i]
 		var origin := Vector3(a[0],0.,a[1])
-		_fir(origin,a[2]*_rand(1.7,2.3))
+		_fir(origin,a[2]*_rand(1.3,1.7))
 	# 外圈：云杉和简化阔叶树混种，远看有高低和色块变化。
 	for i in 178:
 		var angle := TAU*i/178.
@@ -591,8 +609,8 @@ func _ground_free(x:float,z:float,margin:=0.) -> bool:
 
 func _vegetation() -> void:
 	_meadow()
-	# 小灌木丛
-	for i in 260:
+	# 小灌木丛（低多边形占位，写实化后先停用）
+	for i in (0 if WINTER_ONLY else 260):
 		var x := _rand(-44.,44.)
 		var z := _rand(-22.,34.)
 		var sz := _rand(.18,.66)
@@ -623,8 +641,8 @@ func _vegetation() -> void:
 				_add(STONE,BLOOM,0xffb51e,Vector3(u,h+.026,v+.046),Vector3(.102,.094,.08))
 			else:
 				_add(STONE,BLOOM,c,Vector3(u,h,v),Vector3(.164,.114,.138),Vector3(0,_rand(0,3),0))
-	# 路面上的扁平碎石
-	for i in 2600:
+	# 路面上的扁平碎石（写实雪地不需要）
+	for i in (0 if WINTER_ONLY else 2600):
 		var x := _rand(-44.,44.)
 		var z := _rand(-22.,34.)
 		if not _road(x,z) or _rng.randf() < .28: continue

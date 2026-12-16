@@ -3,12 +3,12 @@ extends SceneTree
 # 用法（需要窗口渲染，不能 headless）：
 #   Godot --path . --resolution 1600x1000 --script $PWD/tools/capture.gd
 const SHOTS := [
-	["street", Vector2(0, 14), 0.0, "spring"],
-	["square", Vector2(-6, 4), 0.6, "spring"],
-	["meadow", Vector2(9, 20), -0.8, "summer"],
-	["autumn", Vector2(0, 10), 0.3, "autumn"],
-	["vista", Vector2(10, -6), 3.14, "summer"],
-	["north", Vector2(4, 30), 0.0, "spring"],
+	["street", Vector2(0, 14), 0.0, "winter"],
+	["square", Vector2(-6, 4), 0.6, "winter"],
+	["meadow", Vector2(9, 20), -0.8, "winter"],
+	["autumn", Vector2(0, 10), 0.3, "winter"],
+	["vista", Vector2(10, -6), 3.14, "winter"],
+	["north", Vector2(4, 30), 0.0, "winter"],
 ]
 var town:Node
 func _initialize():
@@ -18,7 +18,7 @@ func _initialize():
 	for k in 20:await process_frame
 	town.minute=480.
 	for s in SHOTS:
-		town.season=s[3];town.phase=2;town.light="day";town.snow="off"
+		town.season=s[3];town.phase=2;town.light="day";town.snow="light"
 		town._change(false)
 		town.p=s[1]
 		town.cam.yaw=s[2]

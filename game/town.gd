@@ -65,7 +65,9 @@ var ride:="walk"
 var pet:=0.
 var angle_drag:=0.
 var pressed:=false
-var season:="spring"
+## 季节锁：目前只保留冬季（暮雪星愿画面）。清空即恢复四季轮换，这是唯一入口。
+const SEASON_LOCK:="winter"
+var season:="winter"
 var snow:="heavy"
 var light:="auto"
 var night:=false
@@ -191,7 +193,7 @@ func _restore(slot:int):
 	bag.load_state(state.get("bag",[]))
 	_starter_gear()
 	season_override=state.get("season_override",state.get("season","") if state.get("season","spring")!=Timeline.season_on(day) else "")
-	season=Timeline.season_on(day) if season_override.is_empty() else season_override
+	season=_season_now()
 	snow=state.get("snow","heavy")
 	light=state.get("night","auto")
 	phase=state.get("phase",randi_range(0,6))
@@ -621,7 +623,7 @@ func _new_day():
 	day=timeline.day
 	minute=float(Timeline.START)
 	life.place_now(int(minute))
-	season=Timeline.season_on(day) if season_override.is_empty() else season_override
+	season=_season_now()
 	economy.begin_day(day,season)
 	_settle(int(minute))
 	light="auto"
@@ -775,10 +777,14 @@ func _set_time(value:String):
 
 func _weather(value:String,kind:="light"):
 	season_override=value
-	season=value if not value.is_empty() else Timeline.season_on(day)
+	season=_season_now()
 	snow=kind
 	_change()
 	_save()
+
+func _season_now()->String:
+	if not SEASON_LOCK.is_empty():return SEASON_LOCK
+	return Timeline.season_on(day) if season_override.is_empty() else season_override
 
 func _music():
 	music=not music
@@ -791,9 +797,6 @@ func _settings():
 	var sections:Array=[
 		{title="季节与天气",hint="手动季节不会改变日历日期",columns=3,items=[
 			["跟随日历",_stay(_weather.bind("","heavy")),not manual],
-			["春 · 花开",_stay(_weather.bind("spring")),is_season.call("spring","light")],
-			["夏 · 绿荫",_stay(_weather.bind("summer")),is_season.call("summer","light")],
-			["秋 · 金叶",_stay(_weather.bind("autumn")),is_season.call("autumn","light")],
 			["冬 · 小雪",_stay(_weather.bind("winter")),is_season.call("winter","light")],
 			["冬 · 大雪",_stay(_weather.bind("winter","heavy")),is_season.call("winter","heavy")]]},
 		{title="时间与光照",hint="自然昼夜跟随时钟",columns=3,items=[
