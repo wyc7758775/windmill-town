@@ -11,7 +11,7 @@ var _feet: Array[Node3D] = []
 var _takeaway := Node3D.new()
 var _lamps: Array[OmniLight3D] = []
 var _return_time := 0.0
-var _sign_font := SystemFont.new()
+var _sign_font:Font
 var _leaves := StandardMaterial3D.new()
 
 func _site(place:Dictionary) -> Node3D:
@@ -45,9 +45,10 @@ func _lamp(p:Node3D,x:float,y:float,z:float,r:float) -> void:
 	p.add_child(light)
 
 func build(town:Dictionary) -> Dictionary:
-	if DisplayServer.get_name()!="headless":
-		_sign_font.font_names=PackedStringArray(["PingFang SC","Microsoft YaHei","Noto Sans CJK SC","WenQuanYi Micro Hei","Arial"])
-		_sign_font.font_weight=750
+	var bold := FontVariation.new()
+	bold.base_font=Typeface.chinese()
+	bold.variation_embolden=.7
+	_sign_font=bold
 	var sites := {}
 	for id in 6:
 		var place:Dictionary = town.spots[id]

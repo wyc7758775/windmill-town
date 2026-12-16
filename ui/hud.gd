@@ -110,7 +110,7 @@ func _paint_dial() -> void:
 
 func _ready() -> void:
 	layer=10
-	_font=ThemeDB.fallback_font
+	_font=Typeface.install()
 	add_child(_ui)
 	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_ui.mouse_filter=Control.MOUSE_FILTER_IGNORE
